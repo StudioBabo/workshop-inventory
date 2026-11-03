@@ -13,36 +13,43 @@
 ### User Story 1 - Quickly add and count items (Priority: P1)
 
 As a hobbyist or tradesperson, I want to record a spare part, tool or consumable in my
-inventory with as little effort as possible — just a title is enough to start — and then
-adjust how many I have with a single tap whenever I use some up or restock.
+inventory with as little effort as possible — a title, then a quantity (pre-filled with
+1), save — and then finish the details (photo, description, corrections) right in the
+item's detail view, which opens immediately after saving.
 
 **Why this priority**: Without items and quantities there is no inventory. This is the
 smallest slice that already delivers value ("how many M4 screws do I have left?") and it
 is the action performed most often, so its ease decides whether the app gets used at all.
 
-**Independent Test**: Can be fully tested by creating several items (some with only a
-title, some with image and description), then using and restocking them, closing and
-reopening the app, and checking that every item and count is still correct.
+**Independent Test**: Can be fully tested by creating several items through the title →
+quantity wizard (some saved with the pre-filled quantity, some with an entered quantity,
+some subsequently enriched with photo and description in their detail view), then using
+and restocking them, closing and reopening the app, and checking that every item and
+count is still correct.
 
 **Acceptance Scenarios**:
 
-1. **Given** the item list, **When** the user starts "add item", enters only the title
-   "M4 x 20 screws" and saves, **Then** the item is created with a quantity of 1 and
-   appears in the item list.
-2. **Given** the add-item form, **When** the user enters a title, sets the quantity to 50,
-   takes or picks a photo and enters a description, then saves, **Then** the item shows
-   the title, quantity 50, the image and the description.
-3. **Given** an item with quantity 50, **When** the user taps the "use one" control on that
+1. **Given** the item list, **When** the user taps "add item", enters the title "M4 x 20
+   screws" and taps "next", **Then** the app shows the quantity step with "1" pre-filled.
+2. **Given** the quantity step showing 50, **When** the user taps "save", **Then** the
+   item is created with title "M4 x 20 screws" and quantity 50, and its detail view opens.
+3. **Given** the detail view right after creating an item, **When** the user adds a photo
+   and a description, and edits the title or quantity, **Then** the item reflects all
+   changes without leaving the detail view.
+4. **Given** the detail view of a saved item, **When** the user starts "add another item",
+   **Then** the add-item flow begins again from the detail view — without returning to the
+   item list — with the previously chosen container and location preselected.
+5. **Given** an item with quantity 50, **When** the user taps the "use one" control on that
    item, **Then** the quantity immediately shows 49 without opening any edit form.
-4. **Given** an item with quantity 49, **When** the user taps the "restock one" control,
+6. **Given** an item with quantity 49, **When** the user taps the "restock one" control,
    **Then** the quantity shows 50.
-5. **Given** an item with quantity 50, **When** the user chooses to adjust by a specific
+7. **Given** an item with quantity 50, **When** the user chooses to adjust by a specific
    amount and enters "use 12", **Then** the quantity shows 38.
-6. **Given** an item with quantity 0, **When** the user taps "use one", **Then** the
+8. **Given** an item with quantity 0, **When** the user taps "use one", **Then** the
    quantity stays 0 and the user is told the item is out of stock.
-7. **Given** an item was just adjusted, **When** the user closes and reopens the app,
+9. **Given** an item was just adjusted, **When** the user closes and reopens the app,
    **Then** the adjusted quantity is still shown.
-8. **Given** an existing item, **When** the user edits its title, image, description or
+10. **Given** an existing item, **When** the user edits its title, image, description or
    quantity, or deletes it after confirming, **Then** the change is reflected everywhere
    the item appears.
 
@@ -168,6 +175,8 @@ QR code with the device camera and confirming the container's inventory opens.
   in full.
 - **Missing title**: an item cannot be saved without a title; the user is told the title
   is required. Titles consisting only of spaces count as missing.
+- **Cancelling mid-add**: backing out of the title or quantity step discards the draft
+  item; nothing is saved and no partial item appears in the inventory.
 - **Duplicate names**: two items, containers or locations may share the same name; search
   results and pickers show enough context (container, location) to tell them apart.
 - **Deleting a container that holds items**: after confirmation, the items are kept and
@@ -196,11 +205,14 @@ QR code with the device camera and confirming the container's inventory opens.
 
 **Items & quantities**
 
-- **FR-001**: Users MUST be able to create an item by providing only a title; image,
-  description, quantity, container and location MUST be optional at creation.
+- **FR-001**: Creating an item MUST be a two-step flow: the user enters a title first,
+  taps "next", is shown a quantity step, and saves. Image, description, container and
+  location MUST be optional at creation and MUST be addable or editable afterwards from
+  the item's detail view.
 - **FR-002**: An item MUST have a title (required, non-blank), at most one optional image,
   an optional free-text description and a quantity.
-- **FR-003**: When no quantity is entered, a new item MUST receive a quantity of 1.
+- **FR-003**: The quantity step of the add-item flow MUST pre-fill a quantity of 1, so
+  saving without changing it creates the item with quantity 1.
 - **FR-004**: Quantities MUST be whole numbers between 0 and at least 999,999 inclusive;
   the system MUST reject any change that would make a quantity negative or fractional and
   MUST keep the previous value.
@@ -214,8 +226,10 @@ QR code with the device camera and confirming the container's inventory opens.
   device camera or choosing an existing picture, and to replace or remove it later.
 - **FR-008**: Users MUST be able to edit all attributes of an item and to delete an item
   after explicit confirmation.
-- **FR-009**: The add-item flow MUST allow saving and immediately starting the next new
-  item (e.g. "save and add another"), keeping the previously chosen container and
+- **FR-009**: After saving a new item, the system MUST open that item's detail view, from
+  which the user MUST be able to add or change the image, description, title and
+  quantity, and MUST be able to start adding the next new item (e.g. an "add another"
+  action) without leaving the detail view, keeping the previously chosen container and
   location preselected.
 - **FR-010**: When an item is added from inside a container's inventory, that container
   MUST be preselected for the new item.
@@ -312,10 +326,11 @@ QR code with the device camera and confirming the container's inventory opens.
 
 ### Measurable Outcomes
 
-- **SC-001**: A user can add a new item with only a title in no more than 3 interactions
-  (open add, enter title, save) and in under 10 seconds.
+- **SC-001**: A user can add a new item in no more than 3 interactions (open add, enter
+  title and tap "next", tap "save" on the pre-filled quantity step) and in under
+  10 seconds.
 - **SC-002**: A user can add 10 items to the same container in a row in under 2 minutes
-  using the "save and add another" flow.
+  using the "add another" action from the item detail view.
 - **SC-003**: A user can record using or restocking one unit of an item in 1 interaction
   once the item is visible, and in no more than 3 interactions starting from a scanned
   container QR code.
@@ -343,10 +358,11 @@ QR code with the device camera and confirming the container's inventory opens.
   negative; units of measure (meters, liters, packs) and fractional amounts are out of
   scope for v1 — the user encodes the unit in the title if needed (e.g. "Cable ties
   (packs of 100)").
-- **Default quantity**: a new item defaults to quantity 1 so that adding an item needs
-  only a title.
-- **Minimal-step adding**: adding an item needs only a title; everything else is optional
-  and can be completed later.
+- **Default quantity**: the quantity step of the add flow is pre-filled with 1, so the
+  user can save without typing a quantity.
+- **Two-step adding**: adding an item is a two-step flow (title, then quantity); image,
+  description, title and quantity are completed or corrected in the item detail view,
+  which opens immediately after saving.
 - **No nesting**: containers cannot be placed inside other containers in v1; a container
   has its own location instead.
 - **One image per item**: each item has at most one optional image.
