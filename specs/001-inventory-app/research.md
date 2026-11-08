@@ -1,6 +1,6 @@
 # Phase 0 Research: Workshop Inventory App
 
-**Feature**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md) | **Date**: 2026-11-03
+**Feature**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md) | **Date**: 2026-11-03 (revised 2026-11-08: R17–R20 added, R13 resolved)
 
 **Fixed input (user decision, not revisited)**: the app is an installable **PWA built with
 TypeScript + Angular**, mobile-first (phone/tablet), offline-capable, installable without
@@ -295,12 +295,14 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
 
 ## R13 — Hosting and the permanent origin
 
+> **Resolved 2026-11-08 by [R20](#r20--registry-environments-and-cicd-ghcr--github-actions--container-runtime)**: production origin `https://softroad.ch`, development `https://dev.softroad.ch`, served from a container image (R19). The original analysis below is kept for history; its open question is closed.
+
 - **Decision**: Deploy the production build as static files to an HTTPS static host that
   supports SPA fallback (rewrite unknown paths to `index.html`). The app derives the
   deeplink base from `document.baseURI` at label-generation time, so no origin is
   hard-coded. Recommend a **custom domain the user controls** so labels survive a
   change of hosting provider.
-- **[NEEDS CLARIFICATION: production origin — which domain/host will serve the app?]**
+- ~~[NEEDS CLARIFICATION: production origin — which domain/host will serve the app?]~~ → resolved: `softroad.ch` (R20)
   Every printed QR label permanently embeds this origin (FR-030). It does not block
   design, tasks or local development (labels printed from a dev/preview origin still
   work through the host-agnostic in-app scanner), but must be decided before printing
@@ -357,3 +359,231 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
 - **Rationale**: Constitution Product Constraints (large targets, larger text-size
   settings, one-handed workshop use).
 - **Alternatives considered**: Fixed `px` typography (ignores OS text size).
+
+---
+
+## Revision 2026-11-08 — PR #2 review: event-driven data, protobuf contracts, container deployment
+
+User decision (review comment on PR #2, not revisited): *data handling is event-driven,
+events describe every data manipulation, event contracts are described in protobuf (for
+future multi-user / backend sync), the app ships as a container image pulled into a
+container runtime, production domain `softroad.ch`, development environment
+`dev.softroad.ch`, CI/CD builds and pushes the image and deploys it to the runtime.*
+R1–R16 stay valid except where R17 refines R3/R6 (storage shape) and R20 resolves R13.
+
+Versions below checked on 2026-11-08 (npm registry `latest` dist-tag, GitHub releases,
+Docker Hub tags) and exercised locally where marked ✔.
+
+| Component | Version (checked) | Published | Check |
+|---|---|---|---|
+| `@bufbuild/buf` (npm-distributed `buf` CLI) | 1.75.0 | 2026-10-22 | ✔ `buf lint` (STANDARD) + `buf generate` on `contracts/events.proto` — clean; also runs in `node:24-alpine` (static Go binary `@bufbuild/buf-linux-x64` / `-aarch64`) |
+| `@bufbuild/protoc-gen-es` | 2.17.0 | 2026-11-05 | ✔ `target=ts` output compiles with TypeScript 6.0.3 (`strict`) |
+| `@bufbuild/protobuf` (runtime; exact peer of protoc-gen-es 2.17.0) | 2.17.0 | 2026-11-05 | ✔ `create` → `toBinary` → `fromBinary` round-trip of an `EventEnvelope{ItemCreated}` (152 bytes); ≈ 21 kB gzip bundled with the generated schema (esbuild, minified); no `eval`/`new Function` in the runtime (CSP-safe) |
+| `nginxinc/nginx-unprivileged` | `1.30-alpine` → nginx 1.30.6 (stable), Alpine 3.24; multi-arch incl. amd64/arm64 | 2026-10-19 | ✔ `contracts/container-image.md` `default.conf` run read-only; every row of its response table reproduced |
+| `node` (build stage) | `24-alpine` → 24.22.2 (LTS) | 2026-11-05 | ✔ used for the buf check above |
+| GitHub Actions | `actions/checkout` v7.0.1, `actions/setup-node` v7.1.0, `docker/setup-qemu-action` v4.4.0, `docker/setup-buildx-action` v4.4.1, `docker/login-action` v4.8.0, `docker/metadata-action` v6.2.0, `docker/build-push-action` v7.4.0, `bufbuild/buf-action` v1.7.0 | 2026-07…11 | release metadata only |
+
+The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufbuild/protobuf
+2.17) matches the current releases; nothing to change.
+
+## R17 — Event-driven, local-first data layer (event log as source of truth)
+
+- **Decision**: Every confirmed data manipulation is a **command** that a pure
+  `decide(state, command)` turns into zero or more **domain events**
+  ([contracts/events.md](./contracts/events.md)); the events are appended to an
+  **append-only event log** (`events` table in the same Dexie/IndexedDB database) and
+  are the **single source of truth**. `items`, `containers`, `locations` are
+  **projections** maintained by a pure `evolve(projection, event)` **in the same
+  transaction** as the append (synchronous/inline projection), so the read model is
+  always exactly the committed log. The UI keeps reading projections via `liveQuery` →
+  signals (R3) and shows success only after the transaction completes (E-1). Image bytes
+  move to a content-addressed `blobs` table referenced from events (R6 refined;
+  [data-model.md](./data-model.md) §Event store, §Blobs). Implemented in a small
+  in-house module (`core/events/`: `EventStore`, `CommandBus`, `decide`/`evolve` per
+  aggregate, `rebuild`, `upcast`) — ~a few hundred lines, no framework.
+- **Rationale**:
+  - The user requires events to describe all data manipulation and wants the system
+    extendable to multi-user and backend sync. An append-only log of immutable,
+    uniquely identified, per-aggregate-sequenced events is the natural sync unit
+    (at-least-once delivery + idempotent append, optimistic concurrency per
+    aggregate, quantity as commutative deltas) — events.md §Extension path. Nothing
+    of the sync itself is built (constitution V, YAGNI).
+  - **Inline projection in one IndexedDB transaction** keeps constitution III intact:
+    there is no window in which an event is stored but the visible state is stale, or
+    vice versa; strict durability (R3) applies to both. An asynchronous projector (event
+    bus → later write) was rejected because it reintroduces "shown before durable" /
+    "durable but not shown" states and needs recovery logic.
+  - Projections are **disposable** (P-2): changing the read model = bump
+    `PROJECTOR_VERSION` and rebuild from the log on open (5,000 items × ~10–30 events ≈
+    50k–150k small binary rows; a full rebuild is a one-off of a few seconds on a phone,
+    normal start-up does not replay).
+  - Validation stays where it was (V-I1…V-L2) but now runs in `decide` against the
+    committed projection *inside* the write transaction; IndexedDB serialises
+    overlapping `rw` transactions on the same stores, so rapid taps yield contiguous
+    sequences and exact counts (data-model §Quantity).
+  - IndexedDB pitfalls handled by design: transactions auto-commit on any non-IDB
+    `await` → all async preparation (image downscale, SHA-256) happens before the
+    transaction (E-7); a failed request (e.g. unique-index `ConstraintError`) aborts the
+    whole transaction → idempotency is checked by explicit lookup, not by catching (E-4);
+    `BigInt` is not a valid key → `uint32` counters (events.proto header).
+  - The event history is internal persistence only; v1 shows no history (spec
+    Assumption "no history log of adjustments"), so the UI surface is unchanged —
+    constitution I/II interaction counts and search are unaffected.
+- **Alternatives considered**: CRUD tables with an outbox/audit log (events would be a
+  side effect, not the source of truth — contradicts the user decision and makes replay
+  impossible); event-sourcing libraries (e.g. Emmett, EventStoreDB clients — server/Node
+  oriented, no IndexedDB adapter for the browser; would add a dependency for ~300 lines
+  of code); RxDB / PouchDB / CRDT stores (Automerge, Yjs) — bring their own replication
+  protocol and document model, larger bundles, and pre-empt decisions a sync spec should
+  make; snapshots / log compaction (unneeded at this scale; would break E-5
+  immutability).
+
+## R18 — Protobuf event contracts and TypeScript code generation
+
+- **Decision**: Event contracts are written in **proto3**
+  ([contracts/events.proto](./contracts/events.proto), package
+  `workshop.inventory.events.v1`). Implementation copy at
+  `proto/workshop/inventory/events/v1/events.proto` (buf `PACKAGE_DIRECTORY_MATCH`).
+  Toolchain, all as pinned npm devDependencies (no separate install, works offline after
+  `npm ci`): **`@bufbuild/buf` 1.75.0** (lint / breaking / format / generate),
+  **`@bufbuild/protoc-gen-es` 2.17.0** with `target=ts`, runtime **`@bufbuild/protobuf`
+  2.17.0** (exact version match with the plugin is required — protoc-gen-es 2.17.0
+  declares `@bufbuild/protobuf: 2.17.0` as peer). Configuration:
+  - `buf.yaml` (v2): `modules: [{ path: proto }]`, `lint.use: [STANDARD]`,
+    `breaking.use: [FILE]`.
+  - `buf.gen.yaml` (v2): `plugins: [{ local: protoc-gen-es, out: src/app/core/events/gen,
+    opt: [target=ts] }]`, `clean: true`. `google/protobuf/timestamp.proto` is a
+    well-known type built into buf — **no BSR dependency, no network access** at
+    generation time.
+  - npm script `proto:gen` = `buf generate`, run as `prebuild` / `pretest` / `prestart`;
+    generated code (`src/app/core/events/gen/`) is **not committed** (git-ignored, also
+    in `.dockerignore`) — the `.proto` file is the single source.
+  - CI: `buf format --diff --exit-code`, `buf lint`, `buf breaking` against `main`
+    ([contracts/ci-cd.md](./contracts/ci-cd.md)); golden binary fixtures per event type
+    (events.md §Versioning).
+  - Storage/wire format = protobuf **binary** (`toBinary`/`fromBinary`), stored as
+    `Uint8Array` in IndexedDB (structured-clone-able); protobuf JSON is used only for
+    debugging/test diffs.
+- **Rationale**: User decision (protobuf for extendability to multi-user / backend
+  sync): a `.proto` contract is language-neutral, so a future backend in any language
+  generates compatible types from the same file, and protobuf's field-number rules give
+  well-defined forward/backward compatibility — essential because stored events are
+  decoded forever. protobuf-es 2.x is the only actively maintained TS implementation
+  that passes the protobuf conformance suite, generates plain TS types +
+  schema objects (tree-shakeable, ESM, no classes), preserves unknown fields (mixed
+  app versions during future sync), and has no runtime `eval` (fits the strict CSP in
+  container-image.md). `buf breaking` turns "never break stored events" into an
+  automated merge gate. Verified 2026-11-08: lint clean, generated code compiles
+  under TS 6.0.3 strict (Angular 22's TS range), binary round-trip OK, ≈ 21 kB gzip.
+- **Alternatives considered**: `protobufjs` 7 (older API, reflection-based, weaker TS
+  types, uses `new Function` code paths unless configured — CSP friction); `ts-proto`
+  (good types, but protoc-based pipeline and runtime depends on `@bufbuild/protobuf` or
+  `protobufjs` anyway); `protoc` + plugins (separate native install per machine/CI,
+  no lint/breaking built in); JSON Schema / TypeScript-only event types (no
+  language-neutral wire format, no breaking-change tooling — fails the "backend sync"
+  goal); committing generated code (drift risk; buf generation is deterministic and
+  takes < 1 s).
+
+## R19 — Serving the PWA from nginx in a container (incl. service-worker caching)
+
+- **Decision**: Multi-stage **`Dockerfile`** at the repository root: build stage
+  `node:24-alpine` (`--platform=$BUILDPLATFORM`; `npm ci` → `proto:gen` → `ng build` →
+  writes `version.json`), runtime stage **`nginxinc/nginx-unprivileged:1.30-alpine`**
+  (nginx stable 1.30.x, non-root uid 101, listens on 8080) serving
+  `dist/workshop-inventory/browser` with `deploy/nginx/default.conf`. Full HTTP contract
+  (cache headers, SPA fallback, 404 rules, CSP, health/version endpoints):
+  [contracts/container-image.md](./contracts/container-image.md). Key rules:
+  - `index.html`, `ngsw-worker.js`, `ngsw.json`, `manifest.webmanifest`, icons, WASM,
+    fonts → `Cache-Control: no-cache` (always revalidate). Content-hashed bundles
+    (`name-XXXXXXXX.js/.css`) → `public, max-age=31536000, immutable`.
+  - SPA fallback (`try_files $uri /index.html`) **only** for extension-less paths (app
+    routes such as `/items`, `/c/<uuid>`); any missing file with an extension → **404**,
+    never `index.html`.
+  - `include mime.types` before a custom `types {}` block (adds
+    `application/manifest+json`; `application/wasm` comes from the stock table);
+    `absolute_redirect off` (correct redirects behind a TLS-terminating proxy).
+  - Strict CSP with `connect-src 'self'` and `'wasm-unsafe-eval'` (self-hosted ZXing
+    WASM); `Permissions-Policy` allows only the camera for self.
+  - Image runs `read_only` with tmpfs `/tmp`, `cap_drop: ALL`, `no-new-privileges`;
+    `HEALTHCHECK` on `/healthz`.
+- **Rationale**:
+  - The Angular service worker decides about updates by fetching `ngsw.json` and
+    `ngsw-worker.js`; if the HTTP cache serves them stale, clients never learn about a
+    deploy (Angular docs recommend not caching them). `index.html` must likewise not be
+    cached because it references the new hashed bundles.
+  - The Angular SW verifies precached asset hashes; serving `index.html` with 200 for a
+    missing `.js` (a naive `try_files … /index.html` everywhere) poisons the update and
+    can put the SW into a degraded state — hence 404 for files.
+  - Hashed bundles never change content → immutable caching is safe and makes first
+    loads fast.
+  - `nginx-unprivileged` avoids root and port 80 inside the container; the stable
+    branch (1.30) is chosen over mainline (1.31) for a static file server with no need
+    for new features. Alpine keeps the runtime image small (~20 MB + app).
+  - TLS terminates at the runtime-level reverse proxy (assumption, R20), so the image
+    is environment-agnostic and identical for dev/prod; the deeplink base comes from
+    `document.baseURI` at runtime (deeplink.md), so no per-environment build.
+  - Verified 2026-11-08: the config was run in `nginxinc/nginx-unprivileged:1.30-alpine`
+    (nginx 1.30.6) read-only; `/`, `/items`, `/c/<uuid>` → 200 `text/html` `no-cache`;
+    hashed JS → `immutable`; missing hashed JS → 404 `text/html`; `ngsw-worker.js` /
+    `ngsw.json` / manifest / wasm → correct types + `no-cache`; `/healthz` → `no-store`.
+- **Alternatives considered**: `nginx:alpine` official image (runs master as root,
+  port 80 — needs extra hardening); Caddy or `serve` in the image (Caddy would duplicate
+  the proxy/TLS layer; Node `serve` adds a runtime and attack surface for static files);
+  distroless/static Go file server (no standard config for headers/CSP); baking TLS
+  into the image (couples certificates to the image, breaks "same digest everywhere").
+
+## R20 — Registry, environments and CI/CD (GHCR + GitHub Actions → container runtime)
+
+- **Decision**:
+  - **Origins** (resolves R13): production **`https://softroad.ch`**, development
+    **`https://dev.softroad.ch`**, both served at the origin root `/`. Production QR
+    deeplinks are `https://softroad.ch/c/<uuid>` (frozen,
+    [contracts/deeplink.md](./contracts/deeplink.md)).
+  - **Registry**: GitHub Container Registry, image
+    **`ghcr.io/zuercheram/workshop-inventory`**, tags `sha-<git sha>` (immutable, what
+    is deployed) and `latest` (moving, `main` only); multi-arch `linux/amd64` +
+    `linux/arm64`; OCI `org.opencontainers.image.source` label links the package to the
+    repository.
+  - **Pipeline** (GitHub Actions, [contracts/ci-cd.md](./contracts/ci-cd.md)): PR gates
+    = buf lint/breaking + lint + unit + build + image build + e2e against the running
+    image (no push, no secrets). On `main`: same gates → build & push image to GHCR
+    (`GITHUB_TOKEN`, `packages: write`) → **deploy job** per GitHub Environment that
+    SSHes to the runtime host (pinned host key), writes `.env` with the
+    `tag@digest` reference and runs **`docker compose pull && docker compose up -d`**
+    (with `--wait` on the container healthcheck), then smoke-tests the public origin
+    (`/healthz`, `/version.json` = deployed sha). Development deploys automatically on
+    every push to `main`; production deploys the **same digest** after development
+    succeeded and a required reviewer approves the `production` environment. Rollback =
+    manual `workflow_dispatch` of the deploy workflow with a previous `sha-*` tag.
+  - **Secrets** (names only; values live in GitHub Environment secrets):
+    `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_SSH_KNOWN_HOSTS`,
+    optional `GHCR_PULL_USER` / `GHCR_PULL_TOKEN` (private package); variables
+    `DEPLOY_PATH`, `WI_HTTP_PORT`, `PUBLIC_HOST`.
+  - **Runtime-level assumption**: TLS termination, HTTP→HTTPS redirect, HSTS and
+    host-based routing for both domains are provided by a reverse proxy on the
+    container runtime host (Caddy/Traefik/nginx — operator's choice), as specified in
+    container-image.md §Runtime contract. Host provisioning is outside this repository.
+- **Rationale**:
+  - The user requires image build, push to a registry and deployment of the new image
+    version to the container runtime. The repo is on GitHub, so GHCR + Actions need no
+    extra accounts or credentials for publishing (`GITHUB_TOKEN`), and package
+    visibility can follow the repo.
+  - **Tag + digest pinning** makes deploys reproducible and makes "what passed on dev
+    is what runs on prod" literally true; `latest` is never what a runtime resolves.
+  - SSH + `docker compose pull && up -d` is the smallest mechanism that works with any
+    Docker host (no agent, no inbound webhooks, no orchestrator) — appropriate for a
+    single-user app (constitution V, simplicity). The public-origin smoke test verifies
+    proxy, TLS and version together.
+  - Separate origins give dev and prod **separate browser storage** — test data can
+    never touch production data. Labels printed from dev encode `dev.softroad.ch`; the
+    host-agnostic in-app scanner still parses them, but containers only exist in the
+    origin where they were created (documented in container-image.md §Environments).
+  - Using a user-owned domain (R13 recommendation) keeps printed labels valid across a
+    future change of hosting provider/runtime.
+- **Alternatives considered**: Docker Hub (extra account/rate limits); a static host
+  (Cloudflare Pages/Netlify, R13 candidates — rejected by the user decision to deploy a
+  container image); Watchtower or a registry-polling agent on the host (implicit, hard
+  to gate on approval, deploys `latest` rather than a verified digest); webhook-triggered
+  deploy endpoint on the host (needs an inbound authenticated service); Kubernetes /
+  Argo CD (far beyond the needs of one static container); building separate images per
+  environment (breaks digest promotion; no per-env build config is needed).

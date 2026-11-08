@@ -46,7 +46,7 @@ Acceptance check: number of rendered rows == number of items in the container (o
 
 | Element | Spec |
 |---|---|
-| QR code | Encodes exactly `deeplinkUrl` ([deeplink.md](./deeplink.md)); ECC level **M**; quiet zone **4 modules**; total printed size **40 mm × 40 mm** incl. quiet zone; vector (SVG `<rect>` with `shape-rendering: crispEdges` / PDF filled rects); pure black on white. |
+| QR code | Encodes exactly `deeplinkUrl` ([deeplink.md](./deeplink.md)) — `https://softroad.ch/c/<uuid>` when printed from production, `https://dev.softroad.ch/c/<uuid>` from development (QR version 4); ECC level **M**; quiet zone **4 modules**; total printed size **40 mm × 40 mm** incl. quiet zone; vector (SVG `<rect>` with `shape-rendering: crispEdges` / PDF filled rects); pure black on white. |
 | Name | Container name, bold, ≥ 4 mm cap height (~16 pt), centred below the code, max 2 lines then ellipsis. Human-readable fallback for finding the container via search (edge case "Scanning without the app"). |
 | Layout | One label per page, top-left at the page margin, inside a thin dashed cut outline ≈ 50 mm × 62 mm. No other content (no URL text, no date). |
 | Print CSS | Screen-only UI (buttons, app bar) hidden via `@media print`; `print-color-adjust: exact`. |
@@ -54,6 +54,12 @@ Acceptance check: number of rendered rows == number of items in the container (o
 Acceptance checks: decoding the rendered QR (HTML screenshot or PDF raster) yields exactly
 `deeplinkUrl`; after renaming/moving the container, a newly rendered label encodes the same
 URL (D-2 in deeplink.md).
+
+Origin note: labels meant to stay on boxes MUST be printed from the production app
+(`https://softroad.ch`). A label printed from `dev.softroad.ch` encodes the dev origin
+and refers to a container that exists only in the dev origin's local data (separate
+browser storage — [container-image.md](./container-image.md) §Environments). Printing a
+label is not an event and changes no data ([events.md](./events.md)).
 
 ## Out of scope (spec Assumptions)
 
