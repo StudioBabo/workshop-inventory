@@ -1,6 +1,6 @@
 # Phase 0 Research: Workshop Inventory App
 
-**Feature**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md) | **Date**: 2026-11-03 (revised 2026-11-08: R17–R20 added, R13 resolved)
+**Feature**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md) | **Date**: 2026-11-03 (revised 2026-11-08: R17–R20 added, R13 resolved; 2026-12-26: R8, R18–R20 updated after review)
 
 **Fixed input (user decision, not revisited)**: the app is an installable **PWA built with
 TypeScript + Angular**, mobile-first (phone/tablet), offline-capable, installable without
@@ -195,10 +195,9 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
   data of home screen web applications is kept isolated from Safari"; external links
   open in Safari); the in-app scanner fully delivers the user outcome of
   Principle V ("every QR code MUST open that container's inventory in the app").
-- **Deviation note (user acknowledgement recommended, not blocking)**: the spec
-  assumption "QR codes are scanned with the device's standard camera" holds on Android;
-  on iOS the standard camera cannot hand the link to the installed PWA, so the in-app
-  scanner is the supported path there. Recorded in plan.md §Risks.
+- **Accepted by the user (2026-12-26)**: on iOS the standard camera cannot hand the link
+  to the installed PWA, so the in-app scanner is the supported path there. The spec
+  (US4-3, FR-029, SC-006, assumption "QR scanning") was updated to match.
 - **Alternatives considered**: Hash URLs (`/#/c/<id>`) — work on any static host without
   rewrite rules, but are uglier and lock in a legacy URL form for the life of every label;
   custom URL scheme (`workshop-inventory://`) — not available to PWAs; Universal Links —
@@ -457,9 +456,10 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
     generation time.
   - npm script `proto:gen` = `buf generate`, run as `prebuild` / `pretest` / `prestart`;
     generated code (`src/app/core/events/gen/`) is **not committed** (git-ignored, also
-    in `.dockerignore`) — the `.proto` file is the single source.
-  - CI: `buf format --diff --exit-code`, `buf lint`, `buf breaking` against `main`
-    ([contracts/ci-cd.md](./contracts/ci-cd.md)); golden binary fixtures per event type
+    in `.dockerignore`) — the `.proto` file is the source; its copy in
+    `contracts/` must be byte-identical (checked by `npm run proto:check`).
+  - CI: `buf format --diff --exit-code`, `buf lint`, `buf breaking` against `main`,
+    read from the local clone, via `scripts/proto-check.mjs` ([contracts/ci-cd.md](./contracts/ci-cd.md)); golden binary fixtures per event type
     (events.md §Versioning).
   - Storage/wire format = protobuf **binary** (`toBinary`/`fromBinary`), stored as
     `Uint8Array` in IndexedDB (structured-clone-able); protobuf JSON is used only for
@@ -503,7 +503,8 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
     `application/manifest+json`; `application/wasm` comes from the stock table);
     `absolute_redirect off` (correct redirects behind a TLS-terminating proxy).
   - Strict CSP with `connect-src 'self'` and `'wasm-unsafe-eval'` (self-hosted ZXing
-    WASM); `Permissions-Policy` allows only the camera for self.
+    WASM); `Permissions-Policy` allows only the camera for self. App-page headers sit on
+    `location = /index.html`, because the SPA fallback is an internal redirect to it.
   - Image runs `read_only` with tmpfs `/tmp`, `cap_drop: ALL`, `no-new-privileges`;
     `HEALTHCHECK` on `/healthz`.
 - **Rationale**:
@@ -546,19 +547,23 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
     repository.
   - **Pipeline** (GitHub Actions, [contracts/ci-cd.md](./contracts/ci-cd.md)): PR gates
     = buf lint/breaking + lint + unit + build + image build + e2e against the running
-    image (no push, no secrets). On `main`: same gates → build & push image to GHCR
-    (`GITHUB_TOKEN`, `packages: write`) → **deploy job** per GitHub Environment that
-    SSHes to the runtime host (pinned host key), writes `.env` with the
-    `tag@digest` reference and runs **`docker compose pull && docker compose up -d`**
-    (with `--wait` on the container healthcheck), then smoke-tests the public origin
-    (`/healthz`, `/version.json` = deployed sha). Development deploys automatically on
-    every push to `main`; production deploys the **same digest** after development
-    succeeded and a required reviewer approves the `production` environment. Rollback =
+    image (no push, no deploy secrets). On `main`: same checks → build the image once and
+    push it to GHCR (`GITHUB_TOKEN`, `packages: write`) → smoke + e2e against that
+    digest → **deploy job** per environment that SSHes to the runtime host (pinned host
+    key), writes `.env` with the `tag@digest` reference and runs **`docker compose pull
+    && docker compose up -d`** (with `--wait` on the container healthcheck), then
+    smoke-tests the public origin (`/healthz`, `/version.json` = deployed sha).
+    Development deploys on every push to `main`; production deploys the **same digest**
+    automatically after development succeeded. **The user controls production by
+    approving or denying PRs into `main`** (user decision, 2026-12-26). Rollback =
     manual `workflow_dispatch` of the deploy workflow with a previous `sha-*` tag.
-  - **Secrets** (names only; values live in GitHub Environment secrets):
+  - **Secrets** (names only; repository-level Actions secrets, prefixed `DEV_` / `PROD_`):
     `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_SSH_KNOWN_HOSTS`,
-    optional `GHCR_PULL_USER` / `GHCR_PULL_TOKEN` (private package); variables
+    `GHCR_PULL_USER` / `GHCR_PULL_TOKEN` (private package); variables, same prefixes:
     `DEPLOY_PATH`, `WI_HTTP_PORT`, `PUBLIC_HOST`.
+  - **GitHub plan limits** (checked 2026-12-26): for this private repository, branch
+    protection and GitHub Environment secrets need a paid plan, and required reviewers
+    need Enterprise. The pipeline depends on none of them.
   - **Runtime-level assumption**: TLS termination, HTTP→HTTPS redirect, HSTS and
     host-based routing for both domains are provided by a reverse proxy on the
     container runtime host (Caddy/Traefik/nginx — operator's choice), as specified in
@@ -583,7 +588,7 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
 - **Alternatives considered**: Docker Hub (extra account/rate limits); a static host
   (Cloudflare Pages/Netlify, R13 candidates — rejected by the user decision to deploy a
   container image); Watchtower or a registry-polling agent on the host (implicit, hard
-  to gate on approval, deploys `latest` rather than a verified digest); webhook-triggered
+  to gate on a healthy development deploy, deploys `latest` rather than a verified digest); webhook-triggered
   deploy endpoint on the host (needs an inbound authenticated service); Kubernetes /
   Argo CD (far beyond the needs of one static container); building separate images per
   environment (breaks digest promotion; no per-env build config is needed).

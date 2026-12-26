@@ -194,7 +194,7 @@ message ItemQuantityAdjusted {
   uint32 quantity_after = 3;
 }
 
-// "Set to v" in the adjust sheet and inline quantity edit (FR-006, FR-007).
+// "Set to v" in the adjust sheet and inline quantity edit (FR-006, FR-008).
 message ItemQuantitySet {
   // 0 ≤ quantity ≤ 999,999.
   uint32 quantity = 1;

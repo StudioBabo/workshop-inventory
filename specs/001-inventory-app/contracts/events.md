@@ -50,11 +50,11 @@ renaming to the same name) emits **no** event.
 | Command (UI action) | Event(s) emitted | Preconditions (`decide`) | Projection effect (`evolve`) | Spec |
 |---|---|---|---|---|
 | `CreateItem` (wizard **Save**) | `ItemCreated{title, description?, quantity, container_id?, location_id?}` seq 1 | title trimmed non-empty (V-I1); `0 ≤ quantity ≤ 999,999`; referenced container/location exist (V-I2) | insert item row, `version = 1`, `createdAt = updatedAt = occurred_at` | FR-001, FR-003, FR-010 |
-| `ChangeItemTitle` | `ItemTitleChanged{title}` | non-empty after trim; differs from current | set title | FR-007 |
-| `ChangeItemDescription` | `ItemDescriptionChanged{description?}` | trimmed; empty → unset | set / clear description | FR-002, FR-007 |
+| `ChangeItemTitle` | `ItemTitleChanged{title}` | non-empty after trim; differs from current | set title | FR-008 |
+| `ChangeItemDescription` | `ItemDescriptionChanged{description?}` | trimmed; empty → unset | set / clear description | FR-002, FR-008 |
 | `UseItem(n)` (Use one = n 1) | `ItemQuantityAdjusted{kind USE, delta −n, quantity_after}` | `1 ≤ n`; `q − n ≥ 0` else "Out of stock" / "Only q in stock" | `quantity += delta` (assert = `quantity_after`, P-3) | FR-005, FR-006, US1-8 |
 | `RestockItem(n)` (Restock one = n 1) | `ItemQuantityAdjusted{kind RESTOCK, delta +n, quantity_after}` | `1 ≤ n`; `q + n ≤ 999,999` | same | FR-005, FR-006 |
-| `SetItemQuantity(v)` | `ItemQuantitySet{quantity v}` | `0 ≤ v ≤ 999,999` (parser: data-model §Quantity); `v ≠ q` | `quantity = v` | FR-006, FR-007 |
+| `SetItemQuantity(v)` | `ItemQuantitySet{quantity v}` | `0 ≤ v ≤ 999,999` (parser: data-model §Quantity); `v ≠ q` | `quantity = v` | FR-006, FR-008 |
 | `AssignItemContainer(c?)` | `ItemContainerChanged{container_id?, reason USER}` | container exists (or unset); differs | set / clear `containerId` | FR-014 |
 | `SetItemLocation(l?)` | `ItemLocationChanged{location_id?, reason USER}` | location exists (or unset); differs | set / clear own `locationId` | FR-015 |
 | `SetItemImage(image)` | `ItemImageSet{image: ImageRef}` | both blobs present in `blobs` (written in the same tx) | set `image`; old blobs deleted if unreferenced (data-model §Blobs) | FR-002, FR-007 |
@@ -119,6 +119,9 @@ state.
 
 ## Versioning & evolution
 
+- The build uses `proto/workshop/inventory/events/v1/events.proto`; [events.proto](./events.proto)
+  is its contract copy. Both files MUST be byte-identical and are changed in the same
+  commit; `npm run proto:check` fails otherwise ([ci-cd.md](./ci-cd.md) §Event-contract check).
 - Package `workshop.inventory.events.v1`; `buf lint` (STANDARD) and `buf breaking`
   (category `FILE`) against `main` run in CI ([ci-cd.md](./ci-cd.md)) — a PR that would
   break decoding of stored events fails.

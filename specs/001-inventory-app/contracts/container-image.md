@@ -13,7 +13,7 @@ build time per environment (the deeplink base is derived at runtime from
 
 | Environment | Public origin | Purpose | Deployed from |
 |---|---|---|---|
-| **production** | `https://softroad.ch` | The user's real inventory; QR labels "for real" | `main`, after `development` deploy succeeds + approval ([ci-cd.md](./ci-cd.md)) |
+| **production** | `https://softroad.ch` | The user's real inventory; QR labels "for real" | every push to `main`, automatically after the `development` deploy succeeds ([ci-cd.md](./ci-cd.md)) |
 | **development** | `https://dev.softroad.ch` | Testing new versions on real devices | every push to `main` |
 | local | `http://localhost:8080` | `docker run` on a dev machine (secure context via localhost) | local build |
 
@@ -27,7 +27,7 @@ host-agnostic but finds only containers that exist in the scanning origin's stor
 | Property | Value |
 |---|---|
 | Registry / name | `ghcr.io/zuercheram/workshop-inventory` |
-| Tags | `sha-<full git sha>` (immutable, deployed), `latest` (moving, `main` only) |
+| Tags | `sha-<full git sha>` (tested, deployed), `latest` (newest tested image), `candidate-<full git sha>` (pushed before its tests ran, never deployed) |
 | Deployed reference | `ghcr.io/zuercheram/workshop-inventory:sha-<sha>@sha256:<digest>` (tag + digest pin) |
 | Platforms | `linux/amd64`, `linux/arm64` |
 | Base (runtime) | `nginxinc/nginx-unprivileged:1.30-alpine` (nginx stable branch, runs as uid 101) |
@@ -66,7 +66,9 @@ HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/heal
 ## `deploy/nginx/default.conf` (HTTP contract of the image)
 
 Verified 2026-11-08 by running it in `nginxinc/nginx-unprivileged:1.30-alpine`
-(responses listed in the table below).
+(responses listed in the table below). The `/index.html` rule was added 2026-12-26 and
+checked together with the whole table on nginx 1.26.3; `deploy/smoke.sh` re-checks it on
+the real image.
 
 ```nginx
 server {
@@ -113,14 +115,20 @@ server {
     add_header Referrer-Policy "no-referrer" always;
   }
 
-  # SPA fallback for app routes (/items, /c/<uuid>, …): index.html, never cached stale.
-  location / {
-    try_files $uri /index.html;
+  # App shell. `try_files … /index.html` below is an internal redirect, so nginx picks the
+  # location again for /index.html: this exact match must carry the document's headers,
+  # otherwise the extension rule above answers and Permissions-Policy is lost.
+  location = /index.html {
     add_header Cache-Control "no-cache" always;
     add_header Content-Security-Policy $csp always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "no-referrer" always;
     add_header Permissions-Policy "camera=(self), microphone=(), geolocation=()" always;
+  }
+
+  # SPA fallback for app routes (/items, /c/<uuid>, …).
+  location / {
+    try_files $uri /index.html;
   }
 }
 ```
@@ -135,6 +143,9 @@ server {
 | `/wasm/zxing_reader.wasm` | 200 | `application/wasm` | `no-cache` |
 | `/icons/missing.png` | 404 | `text/html` | `no-cache` |
 | `/healthz` | 200 | `text/plain` | `no-store` |
+
+All responses except `/healthz` carry the CSP; `/`, app routes and `/index.html` also
+carry `Permissions-Policy`.
 
 Rules behind the headers (research R19):
 - `index.html`, `ngsw-worker.js`, `ngsw.json` MUST NOT be cached stale by the HTTP
@@ -184,4 +195,4 @@ services:
 
 `.env` per environment directory (written by the deploy job, [ci-cd.md](./ci-cd.md)):
 `WI_ENV`, `WI_IMAGE`, `WI_HTTP_PORT`. Environments may share one host (different
-directories/ports) or use separate hosts — only the CI environment secrets differ.
+directories/ports) or use separate hosts — only the `DEV_*` / `PROD_*` CI values differ.

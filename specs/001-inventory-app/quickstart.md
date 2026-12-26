@@ -27,7 +27,7 @@ implementation (see `tasks.md`); their intended meaning is given in the table be
 |---|---|---|
 | `npm ci` | Install pinned dependencies | No peer-dependency errors (TypeScript 6.0.x; `@bufbuild/protobuf` = `@bufbuild/protoc-gen-es` = 2.17.0) |
 | `npm run proto:gen` (`buf generate`) | Generate TS event types from `proto/workshop/inventory/events/v1/events.proto` → `src/app/core/events/gen/` | Runs automatically before `start`/`build`/`test`; works offline |
-| `npm run proto:check` (`buf format --diff --exit-code && buf lint && buf breaking --against '.git#branch=main'`) | Event-contract gate (same as CI) | No lint/breaking findings ([contracts/events.md](./contracts/events.md) §Versioning) |
+| `npm run proto:check` | Event-contract gate, same as CI: format, lint, identical `events.proto` copies, `buf breaking` against `origin/main` ([contracts/ci-cd.md](./contracts/ci-cd.md) §Event-contract check) | No findings; "nothing to compare" until `main` has the contract |
 | `npm start` (`ng serve`) | Dev server at `http://localhost:4200` | App loads; **service worker disabled** in dev mode |
 | `npm test` (`ng test`, Vitest) | Unit + repository + event-store tests | All green, incl. the constitution-mandated suites and event rules (§5) |
 | `npm run build` (`ng build`) | Production build → `dist/workshop-inventory/browser/` | Contains `ngsw-worker.js`, `ngsw.json`, `manifest.webmanifest`, `wasm/zxing_reader.wasm`, `fonts/` |
@@ -60,7 +60,7 @@ pipeline: [contracts/ci-cd.md](./contracts/ci-cd.md).
 
 **Hosted environments** (research R20): production **`https://softroad.ch`**,
 development **`https://dev.softroad.ch`** — both run this same image (same digest),
-deployed by CI (`main` → dev automatically → prod after approval). TLS, HTTP→HTTPS
+deployed by CI (`main` → dev → prod, both automatic; merging the PR is the release decision). TLS, HTTP→HTTPS
 redirect and host routing are provided by the **reverse proxy at the container-runtime
 level**, not by the image (assumption). Each origin has its own browser storage: test on
 dev freely; print labels that go on real boxes from production only (they encode
@@ -155,7 +155,7 @@ Prepare: item "Cordless drill" in container "Tool case" at location "Garage"; co
 
 ## 5. Automated test gates (constitution: Development Workflow & Quality Gates)
 
-`npm test` and `npm run e2e` MUST include and pass (CI runs them on every PR and on `main` before any image is pushed — [contracts/ci-cd.md](./contracts/ci-cd.md)):
+`npm test` and `npm run e2e` MUST include and pass (CI runs them on every PR and on `main` before any image is deployed — [contracts/ci-cd.md](./contracts/ci-cd.md)):
 
 | Gate | Covered by |
 |---|---|
@@ -167,7 +167,7 @@ Prepare: item "Cordless drill" in container "Tool case" at location "Garage"; co
 | Event store rules | E-1 (abort ⇒ no event, no projection change; success only after `complete`), E-2 (type/payload mismatch rejected), E-3 (contiguous sequence, nothing after `*Deleted`), E-4 (re-append of the same envelope is a no-op), E-5 (no update/delete path), E-7 (no foreign `await` inside the tx — lint rule + test) against fake-indexeddb ([contracts/events.md](./contracts/events.md) §Rules) |
 | Replay & integrity | P-1 property test: random command sequences ⇒ `rebuild(log)` deep-equals live projections; P-2 drop projections → reopen ⇒ identical state; P-3 tampered `quantity_after` ⇒ integrity error; P-4 via `resolveLocation` suite |
 | Event contract compatibility | `buf lint` + `buf breaking` (CI `proto` job); golden binary fixture per v1 `EventType` decodes and projects identically |
-| Image HTTP contract | `deploy/smoke.sh` against the running container (CI `image` job; §2b) |
+| Image HTTP contract | `deploy/smoke.sh` against the running container (CI `image` and `publish` jobs; §2b) |
 
 Manual checks (not automatable in CI): real-device camera scan (Android OS camera, in-app
 scanner on iPhone), physical print of a QR label and its scan, device restart (power off)
