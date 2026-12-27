@@ -79,7 +79,7 @@ unchanged. Require [visual evidence](quickstart.md#visual-acceptance) per UI inc
 
 **Testing**: Vitest via `ng test` (jsdom + fake-indexeddb 6.2) for domain, decide/evolve, event-store rules (E-1…E-7, P-1…P-4, replay property tests, golden protobuf fixtures) and components; Playwright 1.64 e2e (Mobile Chrome + Mobile Safari/WebKit projects) against the production build **and, in CI, against the built container image**; `buf lint` / `buf breaking` for the event contract
 
-**Target Platform**: Installable PWA, mobile-first: Android (Chrome, current) and iOS/iPadOS 26+ (Safari / Home Screen web app); desktop browsers work but are not a design target. Served by an nginx container image; **production origin `https://softroad.ch`**, **development origin `https://dev.softroad.ch`** (both at origin root `/`; research R20)
+**Target Platform**: Installable PWA, mobile-first: Android (Chrome, current) and iOS/iPadOS 26+ (Safari / Home Screen web app); the responsive desktop rail and split view are a v1 design target (FR-035). Served by an nginx container image; **production origin `https://softroad.ch`**, **development origin `https://dev.softroad.ch`** (both at origin root `/`; research R20)
 
 **Deployment**: OCI image `ghcr.io/zuercheram/workshop-inventory` (multi-stage `Dockerfile`: `node:24-alpine` build → `nginxinc/nginx-unprivileged:1.30-alpine`, port 8080, read-only, `/healthz`, `/version.json`; linux/amd64 + arm64), pulled and run by a container runtime with Docker Compose (`deploy/compose.yaml`). **Assumption**: TLS termination, HTTP→HTTPS redirect and host routing for both domains are provided by a reverse proxy at the container-runtime level, not by the image ([contracts/container-image.md](./contracts/container-image.md) §Runtime contract)
 

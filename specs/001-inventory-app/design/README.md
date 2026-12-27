@@ -94,6 +94,8 @@ Use [tokens.css](tokens.css) as the reference for the Angular theme. Bundle the 
 
 ### Where the demo stops
 
+- Do not copy the prototype's short-height rule that hides search at 520 px or less. Keep the search field usable with the keyboard open. Let text scale and controls reflow rather than copying font-size caps. Precache both Latin and Latin Extended UI fonts.
+- Use [the shell rules](../contracts/routes.md#global-shell) for quantity shortcuts, photo placement and feedback priority. Only the last committed count adjustment can be undone, never photo changes or deletion.
 - Demo data, localStorage, hash routes, demo reset and inline assets/scripts are **not** app architecture. Use the planned event store, path routes, service worker, offline fonts and strict CSP. Never ship the demo, its data or its reset control. In About, show real version, storage and installation information and warnings per [routes](../contracts/routes.md).
 - Use the scanner frame, **not** the simulated-label buttons, with the real camera, photo fallback, permission states and iOS guidance. Demo QR links point to `prototype.invalid`: never attach them to boxes. Implement [production links](../contracts/deeplink.md).
 - Keep the label preview layout, but implement real print, PDF save/share and page rules from [labels](../contracts/labels.md), not the demo HTML download. Render real thumbnails when present. Prioritize the written accessibility and stale-Undo safeguards even if a frame omits them.

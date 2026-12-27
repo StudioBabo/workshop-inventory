@@ -38,7 +38,7 @@ Install/launch contract the operating system relies on. Generated initially by
   `connect-src 'self'` ([container-image.md](./container-image.md)).
 - `/version.json` (deploy probe) and `/healthz` are **not** precached.
 
-Precache local Barlow and Barlow Condensed WOFF2 faces for the UI as well as the PDF fonts. No font CDN.
+Precache local Barlow and Barlow Condensed WOFF2 faces (Latin and Latin Extended) for the UI as well as the PDF fonts. No font CDN.
 
 ## Offline guarantee (tested in quickstart)
 

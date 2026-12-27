@@ -385,8 +385,8 @@ QR code from inside the app and confirming the container's inventory opens.
 - **Single user, no accounts**: the app is a personal tool for one person on their own
   device; there are no user accounts, sign-in, sharing or multi-user collaboration in v1.
 - **Mobile-first**: the primary devices are a phone or tablet, because QR scanning, taking
-  item photos and following deeplinks happen on such devices in the workshop. Larger
-  screens are not a design target for v1.
+  item photos and following deeplinks happen on such devices in the workshop. The
+  responsive desktop layout is also required in v1 (FR-035), without adding steps on mobile.
 - **Whole-number quantities**: quantity is a whole number of units that never goes
   negative; units of measure (meters, liters, packs) and fractional amounts are out of
   scope for v1 — the user encodes the unit in the title if needed (e.g. "Cable ties

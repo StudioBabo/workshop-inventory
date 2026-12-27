@@ -205,9 +205,13 @@ Use the [approved gallery](design/README.md) as the reference for **every UI cha
 3. Verify the [responsive and accessibility checklist](design/README.md#review-checklist),
    including reached-by-keyboard actions, last visible row, 999,999 and large text.
    The mobile dock must not obscure the last + key. Desktop selection retains context.
+   With the keyboard open at ≤520 px viewport height, type in search and confirm focus,
+   field visibility and live results. Verify wizard shortcuts change only the draft.
 4. US1-11 (FR-036): use 12 from 50, undo 38 → 50, reopen. Repeat with restock and set.
    Test expiry, focus pause, rapid taps, duplicate activation, concurrent edit/delete,
-   failed write, no-op and replay. Repeat in search and container inventory as they land.
+   failed write, no-op and replay. Reject a second Use at zero without dismissing Undo
+   for the last successful use. Check update prompts wait. Repeat in search, location
+   and container inventory as they land.
 
 ## 6. Troubleshooting
 

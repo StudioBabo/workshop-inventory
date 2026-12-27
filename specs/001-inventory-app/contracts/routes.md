@@ -19,9 +19,14 @@ Stability classes:
   navigation rail and list/detail panes when space permits. Keep row actions unobstructed.
 - On each eligible committed quantity change, show **Undo** as specified by [FR-036](../spec.md)
   and [event rules](events.md#undo-a-count-change). Announce the count without stealing
-  focus; do not let an update prompt displace an active Undo.
-
-- Top app bar with a **search field** (submits to `/search?q=`) on every list screen.
+  focus. Keep Undo above the keyboard, dock and navigation. During its five-second
+  window, announce errors immediately inline; defer unrelated success and update
+  prompts. Only a newer committed count replaces Undo, not a rejected tap.
+- Top app bar with a **search field** on every list screen. Update `/search?q=` as
+  the user types without losing focus. Never hide active search when the keyboard opens.
+- In the wizard, shortcuts **1 / 5 / 10 / 25 / 50 / 100** set only the draft quantity.
+  They never submit the form or skip the title step. On detail, show photo controls
+  below the count and whereabouts. List thumbnails appear only for attached photos.
 - Phone bottom navigation / desktop rail: **Items** (`/items`) · **Containers** (`/containers`) ·
   **Locations** (`/locations`) · **Scan** (`/scan`).
 - Snackbar host for confirmations/rejections ("Out of stock", "Saved"), and the
