@@ -1,0 +1,10 @@
+/* Parts Bench · reference values, not a production asset. */
+:root{
+  --ground:#e9e6de; --card:#fbfaf6; --ink:#1b1e1d; --muted:#54595a; --line:#c9c4b7;
+  --steel:#242927; --steel-2:#343b38; --on-steel:#f4f2ec;
+  --yellow:#ffc21a; --yellow-press:#eaae00; --red:#a8261c; --red-bg:#fbe9e5; --green:#1e5b45;
+  --focus:#0b63c4; --r:6px;
+  --cond:'Barlow Condensed','Arial Narrow',sans-serif; --body:'Barlow',system-ui,sans-serif;
+  --tape:#171918; --gutter:12px; --target-min:48px; --action-min:52px;
+  --rail:216px; --detail-max:640px;
+}

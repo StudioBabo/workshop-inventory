@@ -111,6 +111,7 @@ contract.
 | US1-4 | Assign container (create "Box A" inline), then **Add another** | Wizard starts with "Box A" (and location, if any) preselected; save → new detail |
 | US1-5/6 | **Use one** → 49; **Restock one** → 50 | Immediate, no edit form |
 | US1-7 | **Adjust…** → Use `12` → Apply | 38 (≤ 3 interactions — FR-006) |
+| US1-11 | Immediately after Use 12, tap **Undo** once | 50 again after reopen; no history rewritten (FR-036) |
 | US1-8 | Set qty to 0 → **Use one** | Stays 0, "Out of stock" shown; out-of-stock marker visible (FR-011) |
 | US1-9 | Adjust, then fully close the app (swipe away) and reopen | Adjusted value shown (FR-033) |
 | US1-10 | Edit title; delete another item (confirm) | Change reflected in list, container, search; deleted item gone everywhere |
@@ -188,6 +189,29 @@ Prepare: item "Cordless drill" in container "Tool case" at location "Garage"; co
 Manual checks (not automatable in CI): real-device camera scan (Android OS camera, in-app
 scanner on iPhone), physical print of a QR label and its scan, device restart (power off)
 after a burst of changes (SC-007), usability test for SC-005.
+
+### Visual acceptance
+
+Use the [approved gallery](design/README.md) as the reference for **every UI change**
+(FR-035, SC-010). This check starts in the shell PR, not at the end of v1.
+
+1. Load deterministic test-only sample inventory in the production build. Pin the
+   Playwright browser, OS, locale, time and DPR as described in the gallery. Wait for
+   local fonts, disable animations, then run `npm run e2e -- e2e/visual.spec.ts`.
+2. For each newly implemented frame put the approved image and actual render side by
+   side in review. Record viewport, state, result and any justified difference. For
+   subsequent changes use `toHaveScreenshot` with reviewed app baselines in the pinned
+   CI environment. Attach actual/expected/diff on failure, never auto-accept updates.
+3. Verify the [responsive and accessibility checklist](design/README.md#review-checklist),
+   including reached-by-keyboard actions, last visible row, 999,999 and large text.
+   The mobile dock must not obscure the last + key. Desktop selection retains context.
+   With the keyboard open at ≤520 px viewport height, type in search and confirm focus,
+   field visibility and live results. Verify wizard shortcuts change only the draft.
+4. US1-11 (FR-036): use 12 from 50, undo 38 → 50, reopen. Repeat with restock and set.
+   Test expiry, focus pause, rapid taps, duplicate activation, concurrent edit/delete,
+   failed write, no-op and replay. Reject a second Use at zero without dismissing Undo
+   for the last successful use. Check update prompts wait. Repeat in search, location
+   and container inventory as they land.
 
 ## 6. Troubleshooting
 
