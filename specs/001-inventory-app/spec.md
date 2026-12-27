@@ -142,7 +142,7 @@ without them, so they come last.
 
 **Independent Test**: Can be fully tested by creating a container with items, producing
 the inventory-list label and the QR-code label, printing or saving them, then scanning the
-QR code with the device camera and confirming the container's inventory opens.
+QR code from inside the app and confirming the container's inventory opens.
 
 **Acceptance Scenarios**:
 
@@ -152,8 +152,8 @@ QR code with the device camera and confirming the container's inventory opens.
 2. **Given** container "Box A", **When** the user chooses "print QR label", **Then** a
    printable label is produced showing a QR code and the container's name in
    human-readable text.
-3. **Given** a printed QR label for "Box A", **When** the user scans it with the device on
-   which the app is installed, **Then** the app opens directly to the inventory of "Box A".
+3. **Given** a printed QR label for "Box A", **When** the user scans it with the app's own
+   scan function on the device on which the app is installed, **Then** the app opens directly to the inventory of "Box A".
 4. **Given** a printed QR label for "Box A", **When** "Box A" is later renamed, moved to a
    different location, or its contents change, **Then** scanning the same label still
    opens the current inventory of that container.
@@ -285,8 +285,10 @@ QR code with the device camera and confirming the container's inventory opens.
   date, and the title and quantity of every item in the container at that moment.
 - **FR-028**: For any container, users MUST be able to generate a printable QR label
   containing a QR code and the container name in human-readable text.
-- **FR-029**: The QR code MUST encode a deeplink that, when scanned on a device with the
-  app installed, opens the app directly on that container's inventory.
+- **FR-029**: The QR code MUST encode a deeplink to the container. The app MUST offer its
+  own scan function that opens that container's inventory directly, on every supported
+  device. Where the device lets its standard camera hand links to the installed app,
+  scanning with that camera MUST open the same inventory.
 - **FR-030**: A container's deeplink MUST stay the same for the life of the container,
   regardless of renaming, relocation or changes to its contents.
 - **FR-031**: Opening a deeplink to a container that no longer exists MUST show a clear
@@ -338,8 +340,8 @@ QR code with the device camera and confirming the container's inventory opens.
   the user finishing typing for 95% of searches.
 - **SC-005**: In usability testing, at least 90% of first-time users can find where a
   named item is stored using search, without help, within 30 seconds.
-- **SC-006**: 100% of scans of a printed QR label for an existing container open that
-  container's inventory, including after the container has been renamed or moved.
+- **SC-006**: 100% of scans of a printed QR label for an existing container, made with the
+  app's scan function, open that container's inventory, including after the container has been renamed or moved.
 - **SC-007**: 0 confirmed changes are lost across app restarts and device restarts in
   reliability testing of at least 500 mixed changes.
 - **SC-008**: 0 instances of negative or fractional quantities can be produced through
@@ -381,8 +383,11 @@ QR code with the device camera and confirming the container's inventory opens.
 - **Search scope**: search spans items (title and description), containers (name) and
   locations (name); filtering, sorting options and barcode scanning of products are out of
   scope for v1.
-- **QR scanning**: QR codes are scanned with the device's standard camera or scanning
-  feature, which hands the deeplink to the app; the app is assumed to be installed on the
-  scanning device.
+- **QR scanning**: QR codes are scanned with the scan function inside the app; this works
+  on every supported device. The device's standard camera is an additional way in where
+  the platform hands the link to the installed app (Android). On iPhone and iPad it opens
+  the link in the browser, which cannot see the app's data, so the app explains there to
+  scan from inside the app (accepted by the user, 2026-12-26). The app is assumed to be
+  installed on the scanning device.
 - **Local data**: inventory data is stored on the user's device; cloud sync, backup
   services and import from other tools are out of scope for v1.

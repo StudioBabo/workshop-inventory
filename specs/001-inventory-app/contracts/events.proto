@@ -1,0 +1,268 @@
+// Contract: Workshop Inventory domain events (event-sourced local data layer).
+//
+// Feature: specs/001-inventory-app (spec.md FR-001–FR-021, FR-033)
+// Catalog & rules: ./events.md | Storage/replay: ../data-model.md §Event store
+// Codegen: buf 1.75 + protoc-gen-es 2.17 (target=ts) → @bufbuild/protobuf 2.17 runtime
+//          (research.md R18). Implementation copy lives at
+//          proto/workshop/inventory/events/v1/events.proto (buf PACKAGE_DIRECTORY_MATCH).
+//
+// EVOLUTION RULES (enforced by `buf breaking` against main, category FILE):
+//   * Stored events are immutable and are decoded forever. Never change the type or
+//     number of an existing field; never reuse a field number or enum value.
+//   * Additive changes only inside package v1 (new optional fields, new event messages,
+//     new enum values). Removed fields/values MUST be `reserved` (number AND name).
+//   * A semantic change of an existing event = new message (e.g. ItemCreatedV2) or a new
+//     package `workshop.inventory.events.v2`, plus an upcaster that maps the old event
+//     to the new shape before projection. `EventEnvelope.schema_version` records the
+//     payload schema revision the writer used.
+//   * No 64-bit integer fields in payloads that must become IndexedDB keys (BigInt
+//     cannot be an IndexedDB key); counters use uint32.
+//   * Ids are lowercase UUID v4 strings (crypto.randomUUID). An unset optional id
+//     means "none" (e.g. item not in a container).
+
+syntax = "proto3";
+
+package workshop.inventory.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ---------------------------------------------------------------------------
+// Envelope — the unit that is appended to the local log and, in a future sync
+// spec, exchanged with other devices/a backend.
+// ---------------------------------------------------------------------------
+
+// Kind of aggregate (entity stream) an event belongs to.
+enum EntityType {
+  ENTITY_TYPE_UNSPECIFIED = 0;
+  ENTITY_TYPE_ITEM = 1;
+  ENTITY_TYPE_CONTAINER = 2;
+  ENTITY_TYPE_LOCATION = 3;
+}
+
+// Mirrors the populated `payload` oneof case. Stored as an indexed column so the
+// log can be filtered by type without decoding payloads. MUST equal the oneof case
+// (rule E-2, events.md).
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_ITEM_CREATED = 1;
+  EVENT_TYPE_ITEM_TITLE_CHANGED = 2;
+  EVENT_TYPE_ITEM_DESCRIPTION_CHANGED = 3;
+  EVENT_TYPE_ITEM_QUANTITY_ADJUSTED = 4;
+  EVENT_TYPE_ITEM_QUANTITY_SET = 5;
+  EVENT_TYPE_ITEM_CONTAINER_CHANGED = 6;
+  EVENT_TYPE_ITEM_LOCATION_CHANGED = 7;
+  EVENT_TYPE_ITEM_IMAGE_SET = 8;
+  EVENT_TYPE_ITEM_IMAGE_REMOVED = 9;
+  EVENT_TYPE_ITEM_DELETED = 10;
+  EVENT_TYPE_CONTAINER_CREATED = 20;
+  EVENT_TYPE_CONTAINER_RENAMED = 21;
+  EVENT_TYPE_CONTAINER_LOCATION_CHANGED = 22;
+  EVENT_TYPE_CONTAINER_DELETED = 23;
+  EVENT_TYPE_LOCATION_CREATED = 30;
+  EVENT_TYPE_LOCATION_RENAMED = 31;
+  EVENT_TYPE_LOCATION_DELETED = 32;
+}
+
+message EventEnvelope {
+  // Globally unique id of this event (UUID v4). Idempotency key: appending an
+  // event whose id is already in the log is a no-op (rule E-4).
+  string event_id = 1;
+
+  // Aggregate the event belongs to.
+  EntityType entity_type = 2;
+
+  // Id of the item / container / location (UUID v4). Never reused.
+  string entity_id = 3;
+
+  // Per-aggregate sequence number: 1 for the creating event, then +1 per event of
+  // that aggregate, no gaps (rule E-3). (entity_id, sequence) is unique; it is the
+  // optimistic-concurrency token for future multi-writer sync.
+  uint32 sequence = 4;
+
+  // Event type; equals the populated payload case (rule E-2).
+  EventType type = 5;
+
+  // Payload schema revision used by the writer. Currently 1 for every event.
+  // Readers upcast lower revisions before projecting (events.md §Versioning).
+  uint32 schema_version = 6;
+
+  // When the user confirmed the change (device clock). Informational and used for
+  // projected createdAt/updatedAt; ordering NEVER relies on it (log position and
+  // per-aggregate sequence define order).
+  google.protobuf.Timestamp occurred_at = 7;
+
+  // Id of the command that produced this event (UUID v4). All events written by one
+  // command share it and were appended in one atomic transaction (e.g. deleting a
+  // container = N × ItemContainerChanged + 1 × ContainerDeleted).
+  string correlation_id = 8;
+
+  // Field numbers 9–15 are intentionally left free for future envelope metadata
+  // with 1-byte tags (e.g. actor/user id, origin device id, causation id) to be
+  // introduced by a sync / multi-user specification. Not used in v1 (YAGNI).
+
+  oneof payload {
+    ItemCreated item_created = 16;
+    ItemTitleChanged item_title_changed = 17;
+    ItemDescriptionChanged item_description_changed = 18;
+    ItemQuantityAdjusted item_quantity_adjusted = 19;
+    ItemQuantitySet item_quantity_set = 20;
+    ItemContainerChanged item_container_changed = 21;
+    ItemLocationChanged item_location_changed = 22;
+    ItemImageSet item_image_set = 23;
+    ItemImageRemoved item_image_removed = 24;
+    ItemDeleted item_deleted = 25;
+    ContainerCreated container_created = 40;
+    ContainerRenamed container_renamed = 41;
+    ContainerLocationChanged container_location_changed = 42;
+    ContainerDeleted container_deleted = 43;
+    LocationCreated location_created = 60;
+    LocationRenamed location_renamed = 61;
+    LocationDeleted location_deleted = 62;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared value types
+// ---------------------------------------------------------------------------
+
+// Why an assignment (container or location reference) changed.
+enum AssignmentChangeReason {
+  ASSIGNMENT_CHANGE_REASON_UNSPECIFIED = 0;
+  // Explicit user action on the item / container.
+  ASSIGNMENT_CHANGE_REASON_USER = 1;
+  // Side effect of deleting the referenced container (FR-021, data-model V-C2).
+  ASSIGNMENT_CHANGE_REASON_CONTAINER_DELETED = 2;
+  // Side effect of deleting the referenced location (FR-021, data-model V-L2).
+  ASSIGNMENT_CHANGE_REASON_LOCATION_DELETED = 3;
+}
+
+enum QuantityAdjustmentKind {
+  QUANTITY_ADJUSTMENT_KIND_UNSPECIFIED = 0;
+  // Use one / use n (delta < 0).
+  QUANTITY_ADJUSTMENT_KIND_USE = 1;
+  // Restock one / restock n (delta > 0).
+  QUANTITY_ADJUSTMENT_KIND_RESTOCK = 2;
+}
+
+// Reference to image bytes stored outside the log (content-addressed blobs,
+// data-model §Blobs). Image bytes are never embedded in events.
+message ImageRef {
+  // Lowercase hex SHA-256 of the full-size JPEG.
+  string full_blob_id = 1;
+  // Lowercase hex SHA-256 of the thumbnail JPEG.
+  string thumb_blob_id = 2;
+  // MIME type of both blobs; "image/jpeg" in v1.
+  string media_type = 3;
+  // Pixel size of the full-size image.
+  uint32 width = 4;
+  uint32 height = 5;
+}
+
+// ---------------------------------------------------------------------------
+// Item aggregate (entity_type = ENTITY_TYPE_ITEM)
+// ---------------------------------------------------------------------------
+
+// Wizard save (FR-001, FR-003, FR-010). Draft state is never an event.
+message ItemCreated {
+  // Trimmed, non-empty (V-I1).
+  string title = 1;
+  // Trimmed; absent = no description.
+  optional string description = 2;
+  // 0 ≤ quantity ≤ 999,999; default chosen by the UI is 1.
+  uint32 quantity = 3;
+  optional string container_id = 4;
+  optional string location_id = 5;
+}
+
+message ItemTitleChanged {
+  // Trimmed, non-empty.
+  string title = 1;
+}
+
+message ItemDescriptionChanged {
+  // Trimmed; absent = description cleared.
+  optional string description = 1;
+}
+
+// Use one / restock one / use n / restock n (FR-005, FR-006).
+message ItemQuantityAdjusted {
+  QuantityAdjustmentKind kind = 1;
+  // Non-zero; negative for USE, positive for RESTOCK. Replay applies the delta.
+  sint32 delta = 2;
+  // Resulting stored quantity (0…999,999). Replay verifies
+  // previous + delta == quantity_after (integrity check, rule P-3).
+  uint32 quantity_after = 3;
+}
+
+// "Set to v" in the adjust sheet and inline quantity edit (FR-006, FR-008).
+message ItemQuantitySet {
+  // 0 ≤ quantity ≤ 999,999.
+  uint32 quantity = 1;
+}
+
+// Assign / move / remove from container (FR-014), or unassign on container delete.
+message ItemContainerChanged {
+  // Absent = item is no longer in any container.
+  optional string container_id = 1;
+  AssignmentChangeReason reason = 2;
+}
+
+// Set / change / clear the item's own location (FR-015), or clear on location delete.
+message ItemLocationChanged {
+  // Absent = item has no own location (it may inherit its container's).
+  optional string location_id = 1;
+  AssignmentChangeReason reason = 2;
+}
+
+// Add or replace the item's single image (FR-002, FR-007).
+message ItemImageSet {
+  ImageRef image = 1;
+}
+
+message ItemImageRemoved {}
+
+// Confirmed delete (FR-008). Terminal: no further events for this entity_id.
+message ItemDeleted {}
+
+// ---------------------------------------------------------------------------
+// Container aggregate (entity_type = ENTITY_TYPE_CONTAINER)
+// entity_id is the permanent deeplink identity (FR-030, contracts/deeplink.md).
+// ---------------------------------------------------------------------------
+
+message ContainerCreated {
+  // Trimmed, non-empty (V-C1).
+  string name = 1;
+  optional string location_id = 2;
+}
+
+message ContainerRenamed {
+  string name = 1;
+}
+
+message ContainerLocationChanged {
+  // Absent = container has no location.
+  optional string location_id = 1;
+  AssignmentChangeReason reason = 2;
+}
+
+// Confirmed delete (FR-021). Always preceded, in the same command/transaction, by
+// ItemContainerChanged(reason = CONTAINER_DELETED) for every item in it. Terminal.
+message ContainerDeleted {}
+
+// ---------------------------------------------------------------------------
+// Location aggregate (entity_type = ENTITY_TYPE_LOCATION)
+// ---------------------------------------------------------------------------
+
+message LocationCreated {
+  // Trimmed, non-empty (V-L1).
+  string name = 1;
+}
+
+message LocationRenamed {
+  string name = 1;
+}
+
+// Confirmed delete (FR-021). Always preceded, in the same command/transaction, by
+// ItemLocationChanged / ContainerLocationChanged (reason = LOCATION_DELETED) for
+// every direct reference. Terminal.
+message LocationDeleted {}
