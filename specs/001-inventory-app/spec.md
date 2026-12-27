@@ -8,6 +8,19 @@
 
 **Input**: User description: "I need an app that supports me in keeping my spareparts, tools and consumables organized. i want to be able to create am item. If i want i can assign it to a container. in order to know where i find the item, i either assign a location to the item or the container. the item is described by a title, an optional image, an optional description and a quantity. In the app i want to search for containers, location and items. if i am going to use an item, i want to easily adjust its quantity, with a few clicks as possible. also adding items has to be as easy as possible. The app has to offer a labeling function for containers, which allows to print the inventory of a container as a list or i can print a QR code with a deeplink into the containers inventory in the app."
 
+## Approved interface · Parts Bench
+
+[All screens and implementation rules](design/README.md) · [Downloadable interactive prototype](design/prototype.html) · [Visual acceptance](quickstart.md#visual-acceptance)
+
+| **Items** | **Title** | **Item detail** |
+|:---:|:---:|:---:|
+| [![Items: 27 items · two at zero](design/screens/items.png)](design/screens/items.png) | [![Title: Enter M3 standoffs brass](design/screens/add-title.png)](design/screens/add-title.png) | [![Item detail: M4 × 20 wood screws](design/screens/detail.png)](design/screens/detail.png) |
+| 27 items · two at zero | Enter M3 standoffs brass | M4 × 20 wood screws |
+
+![Desktop inventory with selected item beside the list](design/screens/desktop.png)
+
+The gallery defines the required appearance. The prototype illustrates the flow; its simulated scanner, sample data and demo-only storage are not production features.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Quickly add and count items (Priority: P1)
@@ -52,6 +65,9 @@ count is still correct.
 10. **Given** an existing item, **When** the user edits its title, image, description or
    quantity, or deletes it after confirming, **Then** the change is reflected everywhere
    the item appears.
+11. **Given** 50 screws, **When** the user uses 12 and taps **Undo** once,
+    **Then** 38 returns to 50 everywhere, including after reopening. Two rapid uses
+    followed by Undo reverse only the second use. A stale Undo cannot replace newer data.
 
 ---
 
@@ -305,6 +321,18 @@ QR code from inside the app and confirming the container's inventory opens.
   containers and locations, and opening container deeplinks) MUST work without an
   internet connection.
 
+**Interface and correction**
+
+- **FR-035**: All inventory views MUST follow the approved [Parts Bench visual contract](design/README.md).
+  On phones, dock the full-width primary action above navigation without covering rows.
+  On wide screens keep the list beside the selected record. Retain one-tap counts,
+  visible search on lists, clear location source and accessible controls at larger text sizes.
+- **FR-036**: After a confirmed use, restock or exact quantity change, offer one-tap
+  **Undo** for the latest change for five seconds, pausing on hover or focus. No extra
+  confirmation step. A newer count change replaces the offer. Undo must persist a new
+  correction, never erase history, resurrect an item or overwrite intervening edits.
+  Reject stale or failed corrections with feedback. No Undo for creation, deletion or Undo itself.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Item**: A spare part, tool or consumable the user owns. Attributes: title (required),
@@ -348,6 +376,9 @@ QR code from inside the app and confirming the container's inventory opens.
   any user action.
 - **SC-009**: A printable inventory list or QR label for a container can be produced in
   no more than 4 interactions from the container's inventory view.
+- **SC-010**: Every implemented screen and changed state passes the [visual review checklist](design/README.md#review-checklist)
+  with no unapproved visual differences, obscured actions or horizontal page overflow.
+  At 320 px and 200% text, quantities and essential actions remain readable and usable.
 
 ## Assumptions
 

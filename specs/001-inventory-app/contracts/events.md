@@ -61,11 +61,27 @@ renaming to the same name) emits **no** event.
 | `RemoveItemImage` | `ItemImageRemoved{}` | item has an image | `image = null`; blobs deleted if unreferenced | FR-007 |
 | `DeleteItem` (confirmed) | `ItemDeleted{}` (terminal) | item exists; UI confirmation given (FR-008) | delete row; its blobs deleted if unreferenced | FR-008 |
 
+### Undo a count change
+
+FR-036 reuses existing commands; it is not history editing or a new wire type. After
+commit, retain a single transient offer per app window: item ID, committed item version,
+before/after quantity, original operation and expiry. Replace on the next committed count
+change. Never offer on no-op, rejected write, wizard input, initial quantity or Undo.
+
+Claim the offer once on activation. In the same strict write transaction, require a live
+item at that exact version and after-quantity. Reject a stale, missing or duplicate claim
+without appending; show the latest committed state. For Use/Restock apply the inverse
+positive amount via Restock/Use; for Set use `SetItemQuantity(before)`. Apply normal
+bounds, append with a fresh command correlation ID and next sequence, and acknowledge
+only on commit. On abort preserve the previously confirmed count and report failure.
+Expiry or reload drops only the offer. Test concurrent tabs, rapid taps, double activation,
+reopen and replay. Direct adjustment remains available after expiry.
+
 ### Container aggregate
 
 | Command | Event(s) emitted (one transaction, one `correlation_id`) | Preconditions | Projection effect | Spec |
 |---|---|---|---|---|
-| `CreateContainer` (list FAB or picker inline **Create "…"**) | `ContainerCreated{name, location_id?}` seq 1 | name non-empty (V-C1); location exists | insert row | FR-012, FR-018 |
+| `CreateContainer` (list action bar or picker inline **Create "…"**) | `ContainerCreated{name, location_id?}` seq 1 | name non-empty (V-C1); location exists | insert row | FR-012, FR-018 |
 | `RenameContainer` | `ContainerRenamed{name}` | non-empty, differs | set name (deeplink unaffected, D-2) | FR-012, FR-030 |
 | `ChangeContainerLocation(l?)` | `ContainerLocationChanged{location_id?, reason USER}` | location exists (or unset); differs | set / clear `locationId`; inheriting items follow automatically (computed) | FR-012, FR-017 |
 | `DeleteContainer` (confirmed with item count) | N × `ItemContainerChanged{container_id unset, reason CONTAINER_DELETED}` (one per item in it, each on its item stream) **then** `ContainerDeleted{}` (terminal) | container exists | unassign items; delete container row. **No item is ever deleted.** | FR-021, V-C2 |

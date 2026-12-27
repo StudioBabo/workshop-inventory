@@ -47,7 +47,7 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
 
 ## R2 — UI component library
 
-- **Decision**: **Angular Material 22 (Material 3) + Angular CDK** — buttons/FAB, list,
+- **Decision**: **Angular Material 22 (Material 3) + Angular CDK** — themed buttons in a docked action bar, list,
   dialog, bottom sheet, snackbar, autocomplete (for container/location pickers with
   inline "Create …"), and CDK virtual scrolling for long lists.
 - **Rationale**: Version-locked to Angular (no third-party drift), accessible by default
@@ -56,6 +56,11 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
 - **Alternatives considered**: Ionic (adds a second framework layer and its own routing
   idioms — unnecessary for a PWA-only target); hand-rolled CSS components (more a11y
   work to maintain); Tailwind-only (styling, not behaviour/a11y).
+
+- **Design update (2026-12-27)**: [Parts Bench](design/README.md) is the approved
+  visual contract. A dock reserves its own space rather than floating over the last
+  row’s restock button. Keep the accessible Material primitives, not their stock theme.
+  One-tap Undo compensates a miscount without slowing the normal path.
 
 ## R3 — Offline local-first storage
 

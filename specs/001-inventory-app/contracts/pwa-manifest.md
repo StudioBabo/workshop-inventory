@@ -19,7 +19,7 @@ Install/launch contract the operating system relies on. Generated initially by
 | `launch_handler` | `{ "client_mode": ["navigate-existing", "auto"] }` | Reuse open window for captured links (Chromium); app consumes `window.launchQueue` when present. |
 | `icons` | 192 px + 512 px PNG (`purpose: any`) and 512 px `purpose: maskable` | Install criteria. |
 | `shortcuts` | **Add item** → `items/new`; **Scan label** → `scan` | Long-press shortcuts (Android). |
-| `theme_color` / `background_color` | App palette | Splash/status bar. |
+| `theme_color` / `background_color` | `#242927` / `#e9e6de` | Splash/status bar. |
 
 `index.html` additionally: `<link rel="manifest">`, `<meta name="theme-color">`,
 `<link rel="apple-touch-icon" href="icons/icon-192.png">`.
@@ -37,6 +37,8 @@ Install/launch contract the operating system relies on. Generated initially by
   ownership; research R7 self-hosted WASM); connections restricted by the image's CSP
   `connect-src 'self'` ([container-image.md](./container-image.md)).
 - `/version.json` (deploy probe) and `/healthz` are **not** precached.
+
+Precache local Barlow and Barlow Condensed WOFF2 faces for the UI as well as the PDF fonts. No font CDN.
 
 ## Offline guarantee (tested in quickstart)
 

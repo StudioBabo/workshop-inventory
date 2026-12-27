@@ -51,6 +51,20 @@ Technical approach (user-chosen stack, see [research.md](./research.md)):
 - Container deeplinks are `https://softroad.ch/c/<uuid>` in production
   (`https://dev.softroad.ch/c/<uuid>` on dev), frozen for the container's lifetime.
 
+## Parts Bench interface
+
+Implement [the approved visual contract](design/README.md) (FR-035, SC-010). Theme
+Material/CDK with [the reference tokens](design/tokens.css) and self-host Barlow and
+Barlow Condensed for the UI. Keep Noto Sans for PDFs. Provide a shared app shell,
+responsive list/detail layout, docked actions, location badges, counter and feedback bar.
+The [prototype](design/prototype.html) is a design artifact only: do not copy its
+storage, mock scanner, HTML export or inline scripts into the app or production image.
+
+**Constitution recheck (I–V): PASS.** The dock leaves ±1 reachable. Undo is optional,
+uses the [existing command bus](contracts/events.md#undo-a-count-change) and never
+rewrites history (FR-036). Search, location resolution and stable printed links are
+unchanged. Require [visual evidence](quickstart.md#visual-acceptance) per UI increment.
+
 ## Technical Context
 
 **Language/Version**: TypeScript 6.0.x (Angular 22 peer range `>=6.0 <6.1`); proto3 for event contracts; Node.js 24 LTS (≥ 24.15) for tooling and the image build stage
@@ -77,7 +91,7 @@ Technical approach (user-chosen stack, see [research.md](./research.md)):
 
 **Constraints**: Fully offline after first load (FR-034); every confirmed change durable before shown (FR-033, SC-007, rule E-1); stored events immutable and decodable forever (E-5, `buf breaking`); no network calls to third parties (constitution: data ownership; CSP `connect-src 'self'`); quantities whole numbers 0…999,999 (FR-004); ≥ 48 px touch targets, scales with OS text size; frozen deeplink URL format and production host
 
-**Scale/Scope**: 1 user, 1 device per origin; ≥ 5,000 items with up to one photo each (~0.2 MB); ~10–30 events per item over its life; ~12 screens/routes ([contracts/routes.md](./contracts/routes.md)); 4 user stories, 34 FRs; 2 hosted environments (dev, prod)
+**Scale/Scope**: 1 user, 1 device per origin; ≥ 5,000 items with up to one photo each (~0.2 MB); ~10–30 events per item over its life; ~12 screens/routes ([contracts/routes.md](./contracts/routes.md)); 4 user stories, 36 FRs; 2 hosted environments (dev, prod)
 
 ## CI/CD
 
@@ -132,6 +146,7 @@ specs/001-inventory-app/
 ├── research.md          # Phase 0 output (/speckit-plan command)
 ├── data-model.md        # Phase 1 output (/speckit-plan command)
 ├── quickstart.md        # Phase 1 output (/speckit-plan command)
+├── design/              # Visual contract, tokens, gallery, offline prototype and capture script
 ├── contracts/           # Phase 1 output (/speckit-plan command)
 │   ├── routes.md        #   route/screen map + interaction-count contract
 │   ├── deeplink.md      #   frozen container deeplink URL schema + resolution
@@ -181,7 +196,7 @@ deploy/
 public/
 ├── manifest.webmanifest
 ├── icons/                   # 192, 512, maskable
-└── fonts/                   # NotoSans-Regular/Bold.ttf (PDF renderer)
+└── fonts/                   # Local Barlow families (UI) + NotoSans-Regular/Bold.ttf (PDF)
 src/
 ├── index.html               # manifest link, theme-color, apple-touch-icon
 ├── main.ts
