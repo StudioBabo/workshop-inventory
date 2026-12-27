@@ -5,7 +5,7 @@
 **Pipeline**: [ci-cd.md](./ci-cd.md) | **PWA**: [pwa-manifest.md](./pwa-manifest.md)
 
 The app ships as **one OCI container image** that serves the static production build with
-nginx. The same image (same digest) runs in every environment; nothing is configured at
+nginx. Main promotes one digest from dev to prod; previews run only on dev; nothing is configured at
 build time per environment (the deeplink base is derived at runtime from
 `document.baseURI`, [deeplink.md](./deeplink.md)).
 
@@ -14,7 +14,7 @@ build time per environment (the deeplink base is derived at runtime from
 | Environment | Public origin | Purpose | Deployed from |
 |---|---|---|---|
 | **production** | `https://softroad.ch` | The user's real inventory; QR labels "for real" | every push to `main`, automatically after the `development` deploy succeeds ([ci-cd.md](./ci-cd.md)) |
-| **development** | `https://dev.softroad.ch` | Testing new versions on real devices | every push to `main` |
+| **development** | `https://dev.softroad.ch` | Testing new versions on real devices | automatic main releases or manual PR preview; next successful `main` release replaces it |
 | local | `http://localhost:8080` | `docker run` on a dev machine (secure context via localhost) | local build |
 
 Each origin has its **own** browser storage (IndexedDB is per origin): test data on
@@ -27,8 +27,8 @@ host-agnostic but finds only containers that exist in the scanning origin's stor
 | Property | Value |
 |---|---|
 | Registry / name | `ghcr.io/zuercheram/workshop-inventory` |
-| Tags | `sha-<full git sha>` (tested, deployed), `latest` (newest tested image), `candidate-<full git sha>` (pushed before its tests ran, never deployed) |
-| Deployed reference | `ghcr.io/zuercheram/workshop-inventory:sha-<sha>@sha256:<digest>` (tag + digest pin) |
+| Tags | `sha-<full git sha>` (tested, deployed), `latest` (newest tested image), `pr-<number>-<head sha>` (preview, dev only), `candidate-<run-id>-<attempt>` (pushed before its tests ran, never deployed) |
+| Deployed reference | `ghcr.io/zuercheram/workshop-inventory:sha-<sha>@sha256:<digest>` (preview substitutes `pr-<number>-<sha>` for `sha-<sha>`; always pin the digest) |
 | Platforms | `linux/amd64`, `linux/arm64` |
 | Base (runtime) | `nginxinc/nginx-unprivileged:1.30-alpine` (nginx stable branch, runs as uid 101) |
 | Base (build stage) | `node:24-alpine` (Node 24 LTS), `--platform=$BUILDPLATFORM` (output is arch-independent) |
@@ -41,11 +41,20 @@ host-agnostic but finds only containers that exist in the scanning origin's stor
 
 ## `Dockerfile` (multi-stage, repository root)
 
+The excerpt shows readable tags. The implementation MUST pin the Dockerfile frontend
+and both base images by `tag@sha256:<verified index digest>`; block floating references
+in CI. Review updates through Dependabot. Disable source maps and check final contents.
+Use npm 12.2.2 consistently (pin and integrity-check tooling before dependency install).
+Commit a token-free `.npmrc` with `strict-allow-scripts=true` and `min-release-age=7`;
+review each install hook in `package.json` `allowScripts`. Permit a documented, narrow
+`min-release-age-exclude` only for urgent fixes. See [CI scans](./ci-cd.md).
+
 ```dockerfile
 # syntax=docker/dockerfile:1
 FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
+RUN npm install -g npm@12.2.2 --ignore-scripts && test "$(npm --version)" = 12.2.2
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 COPY . .
 ARG APP_VERSION=dev
@@ -152,10 +161,15 @@ Rules behind the headers (research R19):
   cache, otherwise the service worker never sees new versions.
 - A missing asset MUST return 404, not `index.html` — the Angular service worker
   hash-checks assets and a HTML body under a `.js` URL would poison the update.
-- CSP `connect-src 'self'` enforces constitution "no data to third parties" in the
-  browser; `'wasm-unsafe-eval'` is required for the self-hosted ZXing WASM. Production
+- CSP `connect-src 'self'` restricts browser connections but does not prevent all
+  disclosure (e.g. navigation). Fail e2e on any external request or navigation; `'wasm-unsafe-eval'` is required for the self-hosted ZXing WASM. Production
   build sets `optimization.styles.inlineCritical: false` (critical-CSS inlining adds an
   inline `onload` handler that this CSP blocks).
+
+Trial `Content-Security-Policy-Report-Only: require-trusted-types-for 'script'; trusted-types angular`
+on dev documents. Inspect local violations while testing jsPDF, scanner and service worker
+registration before enforcement. No external reporting. Lint against `bypassSecurityTrust*`
+and direct `innerHTML` sinks.
 
 ## Runtime contract (outside the image)
 
@@ -172,18 +186,20 @@ The reverse proxy MUST:
 - pass `Cache-Control` / CSP headers through unchanged and not add its own caching of
   `index.html`, `ngsw-worker.js`, `ngsw.json`;
 - redirect `http://` → `https://` (service worker, camera and `crypto.randomUUID` need a
-  secure context).
+  secure context);
+- send `Strict-Transport-Security` on **both** HTTPS origins, starting with a short
+  positive `max-age` and increasing to 31536000 after validation. No `includeSubDomains`
+  until all subdomains support HTTPS. Smoke-test the header on each deploy.
 
-Recommended (proxy level, not required by the app): HSTS on `softroad.ch`;
-`X-Robots-Tag: noindex` on `dev.softroad.ch`.
+Recommend `X-Robots-Tag: noindex` on development. Use only disposable test data there.
 
-### `deploy/compose.yaml` (copied to each environment's directory on the runtime host)
+### `deploy/compose.yaml` (operator-installed, root-owned, one per environment)
 
 ```yaml
 name: workshop-inventory-${WI_ENV}         # workshop-inventory-production / -development
 services:
   web:
-    image: ${WI_IMAGE}                     # written to .env by the deploy job (tag@digest)
+    image: ${WI_IMAGE}                     # exported by the forced command (tag@digest)
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
@@ -193,6 +209,6 @@ services:
       - "127.0.0.1:${WI_HTTP_PORT}:8080"   # only the local reverse proxy reaches it
 ```
 
-`.env` per environment directory (written by the deploy job, [ci-cd.md](./ci-cd.md)):
-`WI_ENV`, `WI_IMAGE`, `WI_HTTP_PORT`. Environments may share one host (different
-directories/ports) or use separate hosts — only the `DEV_*` / `PROD_*` CI values differ.
+Root-owned `.env` contains only fixed `WI_ENV` and `WI_HTTP_PORT`. Neither it nor
+Compose is writable by CI or the deploy account. Use separate rootless users, sockets,
+keys, directories and ports; see [host boundary](./ci-cd.md#deploy-job-and-host-boundary).

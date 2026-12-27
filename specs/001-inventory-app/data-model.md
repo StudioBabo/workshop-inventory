@@ -140,6 +140,13 @@ projecting identically.
 
 ## Blobs (table `blobs`)
 
+Never persist the original upload or its metadata. Re-encode full image and thumbnail
+from pixels. Test with a GPS-tagged JPEG and inspect both stored outputs for absence
+of EXIF/GPS. Item deletion removes unreferenced images, not historical event text;
+explain on `/about` that deleted titles/descriptions remain locally and clearing site
+data or losing the device can destroy the entire inventory. This is not secure erasure.
+
+
 Image bytes are never embedded in events (events.proto `ImageRef`). They are stored once,
 **content-addressed**, and events carry only references.
 

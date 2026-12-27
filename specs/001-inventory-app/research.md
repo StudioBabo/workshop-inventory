@@ -26,9 +26,13 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
 
 ---
 
+> Security revision (2026-12-27): the version table above is historical. Use matching
+> Angular 22.3.2+ packages. Registry check: `@angular/build@22.3.2` pins Vite 8.3.8,
+> above the [8.3.7 fix](https://github.com/advisories/GHSA-p4f5-76q4-ffq7).
+
 ## R1 — Framework, language and toolchain
 
-- **Decision**: Angular **22.2** (standalone components, signals, zoneless change detection,
+- **Decision**: Angular **22.3.2 or newer compatible 22.x** (standalone components, signals, zoneless change detection,
   built-in control flow), TypeScript **6.0.x**, esbuild-based `@angular/build:application`
   builder, Node **24 LTS** (≥ 24.15) for development/CI. Reactive (typed) forms for the
   few input forms.
@@ -36,7 +40,7 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
   tooling (`@angular/pwa`, `@angular/service-worker`) and first-party unit-test runner
   integration (Vitest is the CLI default since v21). Signals map naturally onto
   live IndexedDB queries (see R3). TypeScript version is constrained by
-  `@angular/compiler-cli@22.2.4` peer `typescript: ">=6.0 <6.1"` — TS 7 must not be used.
+  `@angular/compiler-cli@22.3.2` peer `typescript: ">=6.0 <6.1"` — TS 7 must not be used.
 - **Alternatives considered**: Angular 21 (previous major — no reason to start a new
   project behind); NgModule-based architecture (legacy; standalone is the default);
   Zone.js change detection (not needed for a new app; zoneless is the current default).
@@ -541,29 +545,17 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
     deeplinks are `https://softroad.ch/c/<uuid>` (frozen,
     [contracts/deeplink.md](./contracts/deeplink.md)).
   - **Registry**: GitHub Container Registry, image
-    **`ghcr.io/zuercheram/workshop-inventory`**, tags `sha-<git sha>` (immutable, what
-    is deployed) and `latest` (moving, `main` only); multi-arch `linux/amd64` +
-    `linux/arm64`; OCI `org.opencontainers.image.source` label links the package to the
-    repository.
-  - **Pipeline** (GitHub Actions, [contracts/ci-cd.md](./contracts/ci-cd.md)): PR gates
-    = buf lint/breaking + lint + unit + build + image build + e2e against the running
-    image (no push, no deploy secrets). On `main`: same checks → build the image once and
-    push it to GHCR (`GITHUB_TOKEN`, `packages: write`) → smoke + e2e against that
-    digest → **deploy job** per environment that SSHes to the runtime host (pinned host
-    key), writes `.env` with the `tag@digest` reference and runs **`docker compose pull
-    && docker compose up -d`** (with `--wait` on the container healthcheck), then
-    smoke-tests the public origin (`/healthz`, `/version.json` = deployed sha).
-    Development deploys on every push to `main`; production deploys the **same digest**
-    automatically after development succeeded. **The user controls production by
-    approving or denying PRs into `main`** (user decision, 2026-12-26). Rollback =
-    manual `workflow_dispatch` of the deploy workflow with a previous `sha-*` tag.
-  - **Secrets** (names only; repository-level Actions secrets, prefixed `DEV_` / `PROD_`):
-    `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_SSH_KNOWN_HOSTS`,
-    `GHCR_PULL_USER` / `GHCR_PULL_TOKEN` (private package); variables, same prefixes:
-    `DEPLOY_PATH`, `WI_HTTP_PORT`, `PUBLIC_HOST`.
-  - **GitHub plan limits** (checked 2026-12-26): for this private repository, branch
-    protection and GitHub Environment secrets need a paid plan, and required reviewers
-    need Enterprise. The pipeline depends on none of them.
+    **`ghcr.io/zuercheram/workshop-inventory`** (private, amd64 + arm64). Tags identify
+    builds; only the digest pins content. Short-lived job credentials avoid stored PATs.
+  - **Pipeline** ([contract](./contracts/ci-cd.md)): ordinary PRs verify without publishing.
+    Owner dispatch from main may replace dev with a tested PR head. Main takes precedence
+    and automatically promotes its tested digest through healthy dev to production.
+    Separate untrusted builds/tests from registry writers and SSH jobs; serialize delivery
+    runs and reject stale previews. Rollback only to a recorded successful release.
+  - **Trust boundary**: Free private repository secrets are not branch-isolated. Explicit
+    mappings avoid accidental sharing but cannot stop a malicious workflow writer.
+    Host-owned configuration and per-environment forced commands on separate rootless
+    daemons prevent a deploy key from granting arbitrary shell or Compose access.
   - **Runtime-level assumption**: TLS termination, HTTP→HTTPS redirect, HSTS and
     host-based routing for both domains are provided by a reverse proxy on the
     container runtime host (Caddy/Traefik/nginx — operator's choice), as specified in
@@ -576,7 +568,7 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
   - **Tag + digest pinning** makes deploys reproducible and makes "what passed on dev
     is what runs on prod" literally true; `latest` is never what a runtime resolves.
   - SSH + `docker compose pull && up -d` is the smallest mechanism that works with any
-    Docker host (no agent, no inbound webhooks, no orchestrator) — appropriate for a
+    properly provisioned rootless Docker host (no agent, no inbound webhooks, no orchestrator) — appropriate for a
     single-user app (constitution V, simplicity). The public-origin smoke test verifies
     proxy, TLS and version together.
   - Separate origins give dev and prod **separate browser storage** — test data can

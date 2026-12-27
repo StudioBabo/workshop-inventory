@@ -37,7 +37,7 @@ Stability classes:
 | `/search?q=` | Stable | Unified search, results grouped **Items / Containers / Locations** with kind labels. Item rows: quantity, container, resolved location, **Use one** / **Restock one** inline. Selecting a container/location/item opens its screen. No results → "Nothing found for 'q'" + **Add item 'q'** → `/items/new?title=q`. | Use/restock, open result, add from term | FR-022–FR-026, US3-1..7, SC-004 |
 | `/scan` | Stable | In-app QR scanner (rear camera viewfinder). On a decoded deeplink → navigate to `/containers/:id` (replaceUrl). Non-app QR → "Not a Workshop Inventory label". Camera denied/unavailable → explanation + **Scan from photo**. | Scan, Scan from photo | FR-029, SC-003, research R7 |
 | `/c/:containerId` | **Frozen** | Deeplink entry. Resolves the container: exists → `replaceUrl` to `/containers/:containerId`; missing → "Container not found" state (or the iOS-Safari guidance state). Full behaviour: [deeplink.md](./deeplink.md). | — | FR-029–FR-031, US4-3..5, SC-006 |
-| `/about` | Internal | App version, storage persistence status (`navigator.storage.persisted()`), **Install app** (Chromium `beforeinstallprompt`) or iOS "Add to Home Screen" instructions. | Install | research R4, R11 |
+| `/about` | Internal | App version, local-only data loss warning, deleted text retained in event history, storage persistence status (`navigator.storage.persisted()`), **Install app** (Chromium `beforeinstallprompt`) or iOS "Add to Home Screen" instructions. | Install | research R4, R11 |
 | `**` | Internal | "Page not found" with link to `/items`. | — | — |
 
 ## Interaction-count contract (verified at review, constitution Workflow gate)

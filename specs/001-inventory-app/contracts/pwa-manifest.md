@@ -34,7 +34,7 @@ Install/launch contract the operating system relies on. Generated initially by
   incl. `/c/**` served `index.html` offline).
 - No `dataGroups` (no backend, no network data).
 - No third-party URLs anywhere in the precache or at runtime (constitution: data
-  ownership; research R7 self-hosted WASM); enforced in the browser by the image's CSP
+  ownership; research R7 self-hosted WASM); connections restricted by the image's CSP
   `connect-src 'self'` ([container-image.md](./container-image.md)).
 - `/version.json` (deploy probe) and `/healthz` are **not** precached.
 

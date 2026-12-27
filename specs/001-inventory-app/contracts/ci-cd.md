@@ -4,55 +4,84 @@
 **Research**: [../research.md](../research.md) R18, R19, R20 |
 **Image & runtime**: [container-image.md](./container-image.md) | **Events**: [events.md](./events.md)
 
-Every change reaches the user as a new immutable image. **Merging a pull request into
-`main` is the release decision** (user decision, 2026-12-26): everything after the merge
-runs automatically, with no further approval. The pipeline is: **verify (PR and `main`) →
-publish and test the image (`main`) → deploy to development (`dev.softroad.ch`) → deploy
-to production (`softroad.ch`) once development is healthy**. The image is built once on
-`main`; that digest is tested, deployed to development and then deployed to production.
+**Merging to `main` is the release decision.** After verification, one tested digest
+runs on development and then automatically on production. The owner may temporarily
+replace development with a PR preview. That path cannot promote to production.
 
 ## Workflow files
 
-| File | Triggers | Purpose |
+| Workflow | Trigger | Result |
 |---|---|---|
-| `.github/workflows/ci.yml` | `pull_request` (→ `main`), `push` (`main`) | Verify gates; on `main` also publish + deploy |
-| `.github/workflows/deploy.yml` | `workflow_call` (from `ci.yml`), `workflow_dispatch` (input `environment`, `image` = `ghcr.io/zuercheram/workshop-inventory:sha-<sha>@sha256:<digest>`) | Reusable deploy of an already-published image; manual dispatch = redeploy / rollback to an older `sha-*` (only tested images carry that tag) |
+| `ci.yml` | `pull_request` targeting `main` | Read-only verification; no publish or deploy. |
+| `ci.yml` | `push` to `main` | Verify → build → test → promote → development → production, automatically. |
+| `preview.yml` | `workflow_dispatch` on `main`, input `pr` | Build and test the selected open PR head; deploy only to `https://dev.softroad.ch`. |
+| `deploy.yml` | `workflow_call` from the above, or `workflow_dispatch` on `main` for rollback | Apply one validated digest. Manual rollback takes an environment choice (`development` or `production`) and a previous release reference, never a preview. |
+| `rescan.yml` | Weekly | Read-only rescan of deployed digests, report findings and require remediation; no deploy. |
 
-Workflow-level settings: `permissions: contents: read` (jobs elevate only what they
-need); `concurrency: ci-${{ github.ref }}` with `cancel-in-progress: true` for PRs;
-deploy jobs use `concurrency: deploy-<environment>` with `cancel-in-progress: false` (a
-running deploy is never interrupted). Actions are pinned by full commit SHA with the
-version in a comment; Dependabot (`github-actions` ecosystem) proposes updates.
-Versions current on 2026-11-08 (R20): `actions/checkout` v7, `actions/setup-node` v7,
-`docker/setup-qemu-action` v4, `docker/setup-buildx-action` v4, `docker/login-action`
-v4, `docker/metadata-action` v6, `docker/build-push-action` v7.
+Use fresh GitHub-hosted runners per job. Default to `contents: read`; grant only the
+additional job permissions below. Pin actions by full commit SHA with version comments;
+set `persist-credentials: false` on every checkout. Never use `pull_request_target` to
+execute PR code. No untrusted cache restores in privileged jobs. No secret inheritance.
+Pass inputs via `env:` and quote them; never interpolate expressions into shell source.
 
-## Jobs (`ci.yml`)
+## Jobs (`ci.yml` and preview)
 
-| # | Job | Runs on | Steps (summary) | Gate |
-|---|---|---|---|---|
-| 1 | `proto` | PR + `main` | checkout with `fetch-depth: 0`; `npm ci`; `npm run proto:check -- <base>` (§Event-contract check) with `<base>` = `origin/main` (PR) / `${{ github.event.before }}` (push to `main`) | Event contract stays decodable (events.md §Versioning) |
-| 2 | `verify` | PR + `main` | `setup-node` (Node 24, npm cache); `npm ci`; `npm run lint`; `npm test` (`pretest` runs `proto:gen`; Vitest incl. constitution suites, event rules E-1…E-7 / P-1…P-4 and golden event fixtures); `npm run build` (`prebuild` runs `proto:gen`; generated code is not committed, R18) | Lint, unit, build |
-| 3 | `image` | PR only, needs 1–2 | `setup-buildx`; `metadata-action`; `build-push-action` `platforms: linux/amd64`, `load: true`, `push: false`, `build-args: APP_VERSION=${{ github.sha }}`, GHA layer cache; `docker run -d -p 8080:8080 --read-only --tmpfs /tmp` the image; `deploy/smoke.sh http://localhost:8080 <sha>` (asserts the response table of container-image.md incl. `Permissions-Policy`, `/healthz`, `/version.json`); `npx playwright install --with-deps chromium webkit`; `E2E_BASE_URL=http://localhost:8080 npm run e2e` | Image builds, serves the HTTP contract, e2e green against the **real image** |
-| 4 | `publish` | `main` only, needs 1–2 | `permissions: packages: write`; `setup-qemu` + `setup-buildx`; `login-action` to `ghcr.io` with `GITHUB_TOKEN`; `build-push-action` `platforms: linux/amd64,linux/arm64`, `push: true`, `build-args: APP_VERSION=${{ github.sha }}`, tag `candidate-${{ github.sha }}` only, OCI labels from `metadata-action`; pull **that digest** and run the same `smoke.sh` + Playwright e2e as job 3; only if green, `docker buildx imagetools create` adds the tags `sha-${{ github.sha }}` and `latest` to the same digest (asserted equal, no rebuild); output `image = ghcr.io/zuercheram/workshop-inventory:sha-<sha>@<digest>` | The published digest itself passed smoke + e2e |
-| 5 | `deploy-development` | `main` only, needs 4 | `uses: ./.github/workflows/deploy.yml` with `environment: development`, `image` from job 4, `secrets: inherit` | Smoke test on `https://dev.softroad.ch` passes |
-| 6 | `deploy-production` | `main` only, needs 4 and 5 | same with `environment: production`, same `image`; starts automatically when job 5 succeeded | Smoke test on `https://softroad.ch` passes |
+1. **`proto` and `verify`** (read only): full history for `npm run proto:check -- <base>`
+   below (`origin/main` for PR/preview, push event `before` SHA for main). Use the
+   pinned Node 24/npm toolchain and `npm ci` in both. Verify runs `npm audit --audit-level=high`,
+   lint, `npm test` including golden fixtures and event rules, and `npm run build`.
+2. **`image`** (ordinary PR only): after both checks, Buildx loads amd64 locally, no
+   push. Run the image checks below. Merge only on green `proto`, `verify`, `image`;
+   this is owner policy, **not** enforced branch protection on this private Free repo.
+3. **`build`** (read only, main or explicit preview only): after both checks, build the pinned
+   commit once as an OCI archive (Buildx/QEMU, amd64 + arm64, `APP_VERSION` = full
+   source SHA, OCI source/revision labels, SBOM per platform). No credentials passed
+   into the build, no host mounts or privileged entitlements. Upload immutable output
+   scoped to this run. **`publish`** on a separate runner with `packages: write` copies
+   the archive to private GHCR as `candidate-<run-id>-<attempt>` using pinned tooling,
+   preserving digests. It executes no archive content, project scripts or npm code.
+4. **`test`** (`packages: read`, no SSH or write token): pull the published index by digest, verify revision,
+   scan both variants and run the image checks on amd64. No write or SSH credentials.
+   **Image checks:** block fixable High/Critical vulnerabilities and shipped source maps;
+   run read-only with tmpfs `/tmp`, no capabilities, loopback only. Run `deploy/smoke.sh`
+   against the HTTP table including headers and `/version.json`, then Playwright Chromium
+   and WebKit via `E2E_BASE_URL` against the container. Verify SBOMs for published images. Use trusted main smoke assertions for previews;
+   run any PR-provided tests only in an isolated read-only runner after registry logout.
+5. **`promote`** (main only, `packages: write`): after successful test, attach `sha-<sha>`
+   and `latest` to the tested index and assert digest equality. Preview uses a separate
+   **`tag-preview`** job with the same isolation but only `pr-<number>-<head-sha>`.
+   Neither job checks out code or runs npm. Derive tags from trusted event/API metadata,
+   never artifact names or PR outputs. Record run, source, digest and test result.
+6. **Deploy** from a clean runner, no project checkout. Main deploys development first;
+   production needs both successful promotion and successful public development smoke
+   for that exact digest in this run. Preview has only a development job. Never deploy
+   `latest` or `candidate-*`. Fail closed on any missing or failed prerequisite.
 
-The e2e run in job 4 uses the `linux/amd64` variant of the digest; the `linux/arm64`
-variant holds the same static files on the arm64 nginx base and is built but not executed
-in CI. A `candidate-*` tag without a matching `sha-*` tag is an image that failed its
-tests; it is never deployed.
+## Manual preview and main precedence
 
-Pull requests (incl. from forks) never receive deploy secrets, never push images and
-never deploy.
-
-**Merge rule**: merge only when `proto`, `verify` and `image` are green. GitHub does not
-enforce this here: branch protection is unavailable for this private repository on its
-current plan (checked 2026-12-26). The safety net is that `main` runs the checks again,
-and a failure in job 1, 2 or 4 stops the pipeline before anything is deployed.
-
-`latest` is a convenience tag only; runtimes always run the `sha-<sha>@sha256:<digest>`
-reference written by the deploy job, so a pull of `latest` can never change what runs.
+- Owner selects **Run workflow → main** and enters a positive decimal PR number.
+  Check actor and re-run actor, `refs/heads/main`, and via `pull-requests: read` the
+  open PR, same repository, base `main`, exact head SHA. Reject forks, closed PRs and
+  invalid input. Show the selected SHA. Use workflow definitions and privileged helpers
+  from trusted main, never the PR. Only isolated read-only jobs check out PR code.
+- Serialize **whole** main release, preview and manual rollback runs in one shared
+  [concurrency group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  `wi-delivery` with `queue: max`, `cancel-in-progress: false` (acquire once in the
+  outer caller; direct dispatch acquires it too). Ordinary PR checks use a separate
+  per-PR group. Alert on cancellation/overflow; never assume FIFO.
+- Before preview tagging and again immediately before SSH, re-read the PR and main.
+  Require the same open head and the dispatch's original `github.sha` still at main,
+  with a successful automatic development deployment for that main SHA already recorded
+  (trusted main push run, check the dev job via `actions: read`).
+  Reject re-runs of old previews; request a fresh dispatch. A changed main invalidates
+  queued previews. If main advances during SSH, its release runs after the lock releases
+  and replaces the preview. A main release always writes dev, even on an unchanged digest;
+  skip superseded main runs before deployment. A failed main build must not deploy;
+  report what remains live. Only a fresh explicit preview can override a healthy release.
+- Test races: preview running then main push; stale queued preview after main; PR updated
+  or closed mid-build; simultaneous dispatches; failed dev smoke blocks production.
+  Dev is shared and unmerged code can read dev storage and persist a service worker.
+  Use disposable data and a separate browser profile; clear dev site data between builds.
 
 ## Event-contract check (`npm run proto:check`)
 
@@ -101,68 +130,62 @@ if (!files.some((f) => f.endsWith('.proto'))) {
 }
 ```
 
-## Deploy job (`deploy.yml`, one run per environment)
+## Deploy job and host boundary
 
-Runs once per environment with the values of that environment (§Required configuration).
-Names below are without their `DEV_` / `PROD_` prefix. Uses the runner's OpenSSH client
-only — no third-party SSH action.
+Both workflow and host independently full-match **one ASCII string** (no surrounding
+whitespace, newline, extra arguments or alternate repository). Release pattern for both
+hosts; preview pattern additionally allowed **only** for the development preview path:
 
-1. Write `DEPLOY_SSH_KEY` to `~/.ssh/id_ed25519` (mode 600) and `DEPLOY_SSH_KNOWN_HOSTS`
-   to `~/.ssh/known_hosts` — host key is **pinned**; `StrictHostKeyChecking` stays on.
-2. `scp deploy/compose.yaml` to `${DEPLOY_PATH}/compose.yaml` on the host.
-3. Over `ssh ${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}` (values are passed from the runner
-   as arguments/stdin, never echoed into the job log):
-   ```sh
-   set -eu
-   cd "$DEPLOY_PATH"
-   printf 'WI_ENV=%s\nWI_IMAGE=%s\nWI_HTTP_PORT=%s\n' "$ENV" "$IMAGE" "$WI_HTTP_PORT" > .env
-   # the GHCR package is private:
-   printf '%s' "$GHCR_PULL_TOKEN" | docker login ghcr.io -u "$GHCR_PULL_USER" --password-stdin
-   docker compose pull
-   docker compose up -d --wait --wait-timeout 60      # waits for HEALTHCHECK = healthy
-   docker image prune -f --filter "label=org.opencontainers.image.source=https://github.com/zuercheram/workshop-inventory" --filter "until=168h"
-   ```
-   The previous `.env` is kept as `.env.previous` before overwrite (manual rollback aid).
-4. **Smoke test through the public origin** (proves proxy + TLS + new version):
-   `curl -fsS https://${PUBLIC_HOST}/healthz` → `ok`;
-   `curl -fsS https://${PUBLIC_HOST}/version.json` → `{"version":"<sha>"}` (retry ≤ 60 s);
-   `curl -fsSI https://${PUBLIC_HOST}/ngsw.json` → `Cache-Control: no-cache`.
-   Failure → job fails (the container keeps running; rollback = re-run `deploy.yml` with
-   the previous `sha-*` image, which is immutable in GHCR).
+```regex
+ghcr\.io/zuercheram/workshop-inventory:sha-[0-9a-f]{40}@sha256:[0-9a-f]{64}
+ghcr\.io/zuercheram/workshop-inventory:pr-[1-9][0-9]*-[0-9a-f]{40}@sha256:[0-9a-f]{64}
+```
 
-Clients update via the service worker: after a deploy, open apps detect the new
-`ngsw.json` and show "Update ready — Reload" ([pwa-manifest.md](./pwa-manifest.md)).
-IndexedDB data is per origin and untouched by deploys; event/projection compatibility is
-guaranteed by `buf breaking` + golden fixtures + projection rebuild (data-model §Event
-store).
+1. Require main ref and an allowlisted target for every deploy, including reusable calls.
+   Check the registry tag resolves to the supplied digest and revision; match the trusted
+   successful test/promotion record. For rollback require a prior successful main release
+   in the deployment log. Syntax alone is not provenance. Test wrong tags, digest mismatch,
+   missing proof, extra text/newlines, wrong host and preview-to-production rejection.
+2. Use separate **rootless Docker** daemons, accounts, keys and directories per environment;
+   no sudo, Docker group, shared socket or access to the other's files. Operator installs
+   root-owned, non-writable parent directories, authorized keys, helper, fixed `compose.yaml`
+   and `.env` (`WI_ENV`, `WI_HTTP_PORT`) out of band. No CI file transfers or remote shell.
+   Bind each key to a fixed command, e.g. `restrict,command="/usr/local/bin/wi-deploy production"`
+   (development key fixes `development`). Disable alternate login paths for these accounts.
+3. Runner pins host keys, uses mode 0600 temporary keys, strict checking and `ssh -T`
+   with just the validated reference as remote command. Pipe the short-lived job token
+   (`packages: read` only for registry access) via stdin following the actor line, never arguments, logs or `.env`.
+   Use the triggering actor as registry username (validate the first stdin line). No long-lived PAT.
+4. Helper takes environment solely from its fixed argument. Validate `SSH_ORIGINAL_COMMAND`
+   as data, never evaluate it. Under a host lock use trusted PATH, fixed rootless socket,
+   directory and explicit Compose file; export only the validated `WI_IMAGE` as image input.
+   Use a private temporary `DOCKER_CONFIG`, `docker login ghcr.io --password-stdin` with
+   the validated username, verify tag/digest, `docker compose pull`, then logout and
+   remove credentials on all paths. Run `docker compose up -d --pull never --no-build --wait
+   --wait-timeout 60`. Log timestamp, target, immutable reference and result to host journal.
+5. From the runner check HTTPS, HSTS, `/healthz` = `ok`, `/version.json` = expected SHA
+   and `/ngsw.json` = `no-cache` within 60 seconds. Record public smoke result. Failure
+   stops promotion to production; inspect live state and manually redeploy a known-good
+   release if needed. Rollback does not undo browser storage or service-worker updates;
+   check stored event compatibility first. See [PWA updates](./pwa-manifest.md).
 
-## Required configuration (names only — no values in the repository)
+## Required configuration and residual risk
 
-**Repository-level** Actions secrets and variables, one set per environment, prefixed
-`DEV_` or `PROD_` (e.g. `DEV_DEPLOY_SSH_HOST`, `PROD_DEPLOY_SSH_HOST`). `deploy.yml` picks
-the set from its `environment` input, e.g.
-`secrets[format('{0}_DEPLOY_SSH_KEY', inputs.environment == 'production' && 'PROD' || 'DEV')]`.
-GitHub Environments are not used: on the repository's current plan their secrets and
-protection rules are not available for private repositories.
+Keep repo and package private; grant the repo's workflow token package access. Configure
+`DEV_` and `PROD_` sets of `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_KEY` and
+`DEPLOY_SSH_KNOWN_HOSTS` as repository secrets **only after host restrictions are tested**.
+Map each set explicitly in its own caller to named reusable inputs/secrets. Dev never
+needs production values. Fix the public host mapping in trusted workflow code.
 
-| Name | Kind | Meaning |
-|---|---|---|
-| `DEPLOY_SSH_HOST` | secret | Hostname/IP of the container runtime host for this environment |
-| `DEPLOY_SSH_USER` | secret | Unprivileged deploy user on that host (member of the `docker` group or rootless Docker) |
-| `DEPLOY_SSH_KEY` | secret | Private key (ed25519) whose public key is in the deploy user's `authorized_keys` (ideally restricted with `from=` / `restrict`) |
-| `DEPLOY_SSH_KNOWN_HOSTS` | secret | Pinned `known_hosts` line(s) of the host |
-| `GHCR_PULL_USER` / `GHCR_PULL_TOKEN` | secret | Account + token with `read:packages` used on the host to pull (the GHCR package is private; not needed if it is made public) |
-| `DEPLOY_PATH` | variable | Directory on the host holding `compose.yaml` + `.env` (e.g. one per environment) |
-| `WI_HTTP_PORT` | variable | Host loopback port the reverse proxy forwards to (different per environment if both share a host) |
-| `PUBLIC_HOST` | variable | `dev.softroad.ch` (development) / `softroad.ch` (production) |
+On GitHub Free a changed same-repository workflow can request repository secrets.
+Treat workflow-capable write access as production access: limit collaborators, require
+passkeys/2FA by policy, minimize token scopes and review workflow edits. Forced commands
+limit host access, not the risk of a writer publishing malicious app code. Rotate exposed
+keys. Enable Dependabot alerts and security updates separately in settings; configure
+weekly npm, Docker and Actions updates with seven-day routine cooldown, expedite fixes.
 
-Additionally `GITHUB_TOKEN` (built-in) with `packages: write` in `publish` only.
-
-## Runtime prerequisites (outside this repository, one-time)
-
-Assumption (user decision): the image is pulled into a container runtime on a host the
-user operates. Per environment the host provides Docker Engine with the Compose v2
-plugin, the deploy user/key above, DNS `softroad.ch` / `dev.softroad.ch` → host, and a
-reverse proxy that terminates TLS and forwards to `127.0.0.1:${WI_HTTP_PORT}` as
-required by [container-image.md](./container-image.md) §Runtime contract. Provisioning
-that host and proxy is not part of this pipeline.
+Before enabling remote deployments, complete [DNS controls](./deeplink.md#origin-readiness)
+and the [runtime contract](./container-image.md#runtime-contract-outside-the-image).
+On a staging host verify key isolation, rejected shell/file transfers, failed-pull cleanup,
+health timeout, rollback and main-over-preview ordering. These are implementation gates,
+not claims of live provisioning.

@@ -86,3 +86,14 @@ no such container (e.g. a dev label scanned in the production app), the normal
   `format(id) === 'https://softroad.ch/c/' + id` (unit test); `parse()` returns the same
   id for that URL and for the same path under `https://dev.softroad.ch/`,
   `http://localhost:8080/` and any other host.
+
+## Origin readiness
+
+On 2026-12-27 public DNS returned SERVFAIL for both hosts with authoritative REFUSED.
+Before remote rollout or printing real labels, the operator must confirm zone control
+with Servertown, including whether anyone else could claim a missing zone. Repair the
+delegation, verify authoritative and independent public answers for both names, enable
+and validate DNSSEC and CAA for the issuing CA, protect registrar and DNS accounts
+with 2FA, auto-renewal and registrar lock where available. Verify TLS, HSTS and live
+routes on both origins before printing. Dedicate the production origin to this app:
+other scripts on it share access to the inventory. Recheck after DNS or host changes.
