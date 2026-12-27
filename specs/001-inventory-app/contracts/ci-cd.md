@@ -14,7 +14,7 @@ replace development with a PR preview. That path cannot promote to production.
 |---|---|---|
 | `ci.yml` | `pull_request` targeting `main` | Read-only verification; no publish or deploy. |
 | `ci.yml` | `push` to `main` | Verify → build → test → promote → development → production, automatically. |
-| `preview.yml` | `workflow_dispatch` on `main`, input `pr` | Build and test the selected open PR head; deploy only to `https://dev.softroad.ch`. |
+| `preview.yml` | `workflow_dispatch` on `main`, input `pr` | Reuse the tested PR CI archive for the current head; deploy only to `https://dev.softroad.ch`. |
 | `deploy.yml` | `workflow_call` from the above, or `workflow_dispatch` on `main` for rollback | Apply one validated digest. Manual rollback takes an environment choice (`development` or `production`) and a previous release reference, never a preview. |
 | `rescan.yml` | Weekly | Read-only rescan of deployed digests, report findings and require remediation; no deploy. |
 
@@ -27,26 +27,29 @@ Pass inputs via `env:` and quote them; never interpolate expressions into shell 
 ## Jobs (`ci.yml` and preview)
 
 1. **`proto` and `verify`** (read only): full history for `npm run proto:check -- <base>`
-   below (`origin/main` for PR/preview, push event `before` SHA for main). Use the
+   below (`origin/main` for PR, push event `before` SHA for main). Use the
    pinned Node 24/npm toolchain and `npm ci` in both. Verify runs `npm audit --audit-level=high`,
    lint, `npm test` including golden fixtures and event rules, and `npm run build`.
-2. **`image`** (ordinary PR only): after both checks, Buildx loads amd64 locally, no
-   push. Run the image checks below. Merge only on green `proto`, `verify`, `image`;
-   this is owner policy, **not** enforced branch protection on this private Free repo.
-3. **`build`** (read only, main or explicit preview only): after both checks, build the pinned
-   commit once as an OCI archive (Buildx/QEMU, amd64 + arm64, `APP_VERSION` = full
-   source SHA, OCI source/revision labels, SBOM per platform). No credentials passed
-   into the build, no host mounts or privileged entitlements. Upload immutable output
-   scoped to this run. **`publish`** on a separate runner with `packages: write` copies
-   the archive to private GHCR as `candidate-<run-id>-<attempt>` using pinned tooling,
-   preserving digests. It executes no archive content, project scripts or npm code.
-4. **`test`** (`packages: read`, no SSH or write token): pull the published index by digest, verify revision,
-   scan both variants and run the image checks on amd64. No write or SSH credentials.
-   **Image checks:** block fixable High/Critical vulnerabilities and shipped source maps;
-   run read-only with tmpfs `/tmp`, no capabilities, loopback only. Run `deploy/smoke.sh`
-   against the HTTP table including headers and `/version.json`, then Playwright Chromium
-   and WebKit via `E2E_BASE_URL` against the container. Verify SBOMs for published images. Use trusted main smoke assertions for previews;
-   run any PR-provided tests only in an isolated read-only runner after registry logout.
+2. **`image`** (PR only, read only): after both checks, explicitly check out
+   `github.event.pull_request.head.sha` for the preview build. Use that SHA for
+   `APP_VERSION` and the OCI revision, **not** `github.sha` (synthetic merge).
+   Keep merge-result verification separate. Build a multi-arch OCI archive as below,
+   scan both variants and test the amd64 variant from that archive. After success,
+   upload the exact archive as an immutable Actions artifact with short retention
+   and a run/attempt-specific name. No registry push. Merge only on green `proto`,
+   `verify`, `image` (owner policy, not enforced branch protection on this Free repo).
+3. **`build`** (main only, read only): after both checks, build the pushed commit once.
+   Both CI builds use Buildx/QEMU, amd64 + arm64, full source SHA, OCI source/revision
+   labels and per-platform SBOMs. No credentials, host mounts or privileged entitlements
+   in builds. Upload immutable output scoped to the run. **`publish`** on a clean runner
+   (`packages: write`) copies main's archive to private GHCR as `candidate-<run-id>-<attempt>`
+   using pinned tooling, preserving digests. No archive execution, project scripts or npm.
+4. **`test`** (main only, `packages: read`): pull the published index by digest and
+   log out before testing. Apply the same checks as PR `image`: verify revision and
+   SBOMs, scan both variants, block fixable High/Critical vulnerabilities and shipped
+   source maps. Run amd64 read-only with tmpfs `/tmp`, no capabilities, loopback only.
+   Run `deploy/smoke.sh` against the HTTP table including headers and `/version.json`,
+   then Playwright Chromium and WebKit via `E2E_BASE_URL` against the container.
 5. **`promote`** (main only, `packages: write`): after successful test, attach `sha-<sha>`
    and `latest` to the tested index and assert digest equality. Preview uses a separate
    **`tag-preview`** job with the same isolation but only `pr-<number>-<head-sha>`.
@@ -63,13 +66,27 @@ Pass inputs via `env:` and quote them; never interpolate expressions into shell 
   Check actor and re-run actor, `refs/heads/main`, and via `pull-requests: read` the
   open PR, same repository, base `main`, exact head SHA. Reject forks, closed PRs and
   invalid input. Show the selected SHA. Use workflow definitions and privileged helpers
-  from trusted main, never the PR. Only isolated read-only jobs check out PR code.
-- Serialize **whole** main release, preview and manual rollback runs in one shared
-  [concurrency group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
-  `wi-delivery` with `queue: max`, `cancel-in-progress: false` (acquire once in the
-  outer caller; direct dispatch acquires it too). Ordinary PR checks use a separate
-  per-PR group. Alert on cancellation/overflow; never assume FIFO.
-- Before preview tagging and again immediately before SSH, re-read the PR and main.
+  from trusted main, never the PR. Dispatch is a trust decision: the author can change
+  PR CI. Review the exact head before dispatch; green checks alone are insufficient.
+- With `actions: read`, require the latest applicable `ci.yml` run to be a completed,
+  successful `pull_request` run for this repository, PR and head SHA. Verify workflow ID,
+  run ID, attempt, successful image job and unique unexpired artifact ID. Validate the
+  Actions artifact checksum separately from the OCI index digest, revision, platform
+  coverage and SBOMs. Reject ambiguous or mismatched evidence. If missing or expired,
+  rerun PR CI; never fall back to rebuilding in `preview.yml`.
+- Treat the archive as untrusted data. Validate it in a clean read-only job. The isolated
+  `tag-preview` job copies the same artifact by verified ID and checksum using pinned
+  registry tooling, preserving the full index; require registry digest equality before
+  deployment. No PR checkout, build, image load, execution or cache writes in the dispatch
+  workflow: even read-only dispatch jobs share main's cache scope. Use trusted main smoke
+  checks against dev. Test rejection of stale heads, expired artifacts and digest changes.
+- Lock only each target's **deploy job**, including its final checks, SSH and public smoke.
+  Use the same [concurrency group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  `deploy-development` across main, preview and rollback; `deploy-production` for main
+  and production rollback. Set `queue: max`, `cancel-in-progress: false` once inside
+  the reusable job. Builds and tests run outside these locks. Alert on cancellation or
+  overflow; never assume FIFO. Recheck main inside each automatic deployment lock.
+- Before preview tagging and again inside the dev lock before SSH, re-read the PR and main.
   Require the same open head and the dispatch's original `github.sha` still at main,
   with a successful automatic development deployment for that main SHA already recorded
   (trusted main push run, check the dev job via `actions: read`).
@@ -157,7 +174,8 @@ ghcr\.io/zuercheram/workshop-inventory:pr-[1-9][0-9]*-[0-9a-f]{40}@sha256:[0-9a-
    (`packages: read` only for registry access) via stdin following the actor line, never arguments, logs or `.env`.
    Use the triggering actor as registry username (validate the first stdin line). No long-lived PAT.
 4. Helper takes environment solely from its fixed argument. Validate `SSH_ORIGINAL_COMMAND`
-   as data, never evaluate it. Under a host lock use trusted PATH, fixed rootless socket,
+   as data, never evaluate it. Use a host-side per-target `flock` through pull and restart
+   so a surviving remote process stays serialized after runner cancellation. Use trusted PATH, fixed rootless socket,
    directory and explicit Compose file; export only the validated `WI_IMAGE` as image input.
    Use a private temporary `DOCKER_CONFIG`, `docker login ghcr.io --password-stdin` with
    the validated username, verify tag/digest, `docker compose pull`, then logout and

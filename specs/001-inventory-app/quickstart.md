@@ -74,6 +74,8 @@ deploy, `https://<host>/version.json` shows the deployed sha and open apps show
 
 ### On-demand PR testing
 
+Once `preview.yml` is on `main`, review the current PR head and wait for green PR CI.
+If its tested archive expired, rerun PR CI. The preview never rebuilds it.
 In Actions select `preview.yml` → **Run workflow** → `main` and enter the open PR
 number. Compare the selected head SHA with `https://dev.softroad.ch/version.json`
 and the running app version. Use a clean, disposable profile and no real inventory.
