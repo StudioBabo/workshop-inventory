@@ -1,6 +1,6 @@
 # Contract: Label Output (Inventory List & QR Label)
 
-**Feature**: [../spec.md](../spec.md) (FR-027, FR-028, FR-032, US4-1/2/6, edge cases
+**Feature**: [../spec.md](../spec.md) (FR-016, FR-027, FR-028, FR-032, US4-1/2/6, edge cases
 "Empty container", "Long inventories", SC-009) | **Research**: [../research.md](../research.md) R9, R10
 
 ## Source: `LabelDocument`
@@ -35,12 +35,16 @@ PDF renderer uses A4 portrait (Letter if `navigator.language` is `en-US`).
 | Region | Content | Rules |
 |---|---|---|
 | Header (every page) | Container name (bold, 16 pt); `Location: <name>` or `Location: no location`; `Printed: <date time>` (locale format) | FR-027 |
-| Table | Columns **Item** (title, wraps) · **Qty** (right-aligned, full digits, thousands separator per locale) | Every item of the container at build time, sorted by title (collator) |
+| Table | Columns **Item** (title, then a wrapping location line beneath it) · **Qty** (right-aligned, full digits, thousands separator per locale) | Every item of the container at build time, sorted by title (collator) |
 | Empty container | Header + single row "No items" | Edge case "Empty container" |
 | Pagination | Table header repeated per page (`thead { display: table-header-group }`); `tr { break-inside: avoid }`; PDF renderer starts a new page when the next row does not fit; footer `Page n / N` in PDF | Edge case "Long inventories" — no truncated or dropped rows |
 
 Acceptance check: number of rendered rows == number of items in the container (or 1
-"No items" row).
+"No items" row). Keep the title, location and quantity together. In both print and PDF,
+use the snapshot's resolved location: `<name> · own` for a direct assignment,
+`<name> · via box` for an inherited one, `No location known` otherwise. Never substitute
+an item's location for the container header. Verify a mixed box, a box without a
+location, and a move after preview open: only a fresh preview reflects the move.
 
 ## QR label (`kind: 'qr'`)
 

@@ -254,7 +254,7 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
     black on white, no anti-aliasing (`crispEdges`).
   - **Inventory list layout**: `@page { size: auto; margin: 12mm }` (A4 or Letter per
     printer), header (container name, location or "no location", generation date/time),
-    table with title + quantity; `thead { display: table-header-group }` repeats the
+    table with title, resolved location/source below it, and quantity (FR-016); `thead { display: table-header-group }` repeats the
     header on each page, `tr { break-inside: avoid }` prevents cut-off rows (edge case
     "Long inventories"); empty container prints an explicit "No items" row.
 - **Rationale**: Print CSS is the lowest-effort, highest-fidelity path on Android Chrome

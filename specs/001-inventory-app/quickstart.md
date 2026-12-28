@@ -115,7 +115,7 @@ contract.
 | US1-8 | Set qty to 0 → **Use one** | Stays 0, "Out of stock" shown; out-of-stock marker visible (FR-011) |
 | US1-9 | Adjust, then fully close the app (swipe away) and reopen | Adjusted value shown (FR-033) |
 | US1-10 | Edit title; delete another item (confirm) | Change reflected in list, container, search; deleted item gone everywhere |
-| Edge | Title only spaces → Next disabled / "Title is required"; qty `-1`, `2.5`, `abc` → rejected, previous value kept; `999999` accepted and displayed in full; Back during wizard → nothing saved; deny camera permission → item still saved without image; tap **Use one** 10× fast from 50 → 40 | data-model §Quantity, §Add-item draft |
+| Edge | Title only spaces → Next disabled / "Title is required"; qty `-1`, `2.5`, `abc` → rejected, previous value kept; `999999` accepted and displayed in full; Back from quantity → title, Next restores entered amount and assignments; Cancel from either step or Back from title → no draft on re-entry, no item saved, confirmed inline records retained; deny camera permission → item still saved without image; tap **Use one** 10× fast from 50 → 40 | data-model §Quantity, §Add-item draft |
 | SC-002 | From an item in "Box A": **Add another** ×10 with titles, default qty | 10 items in Box A in < 2 min |
 
 ### US2 — Organize items in containers and locations
@@ -155,7 +155,7 @@ Prepare: item "Cordless drill" in container "Tool case" at location "Garage"; co
 
 | # | Steps | Expected |
 |---|---|---|
-| US4-1 | Box A with 5 items → **Labels** → *Print inventory list* → **Print** | Preview/print shows name, location, date, 5 rows title+qty ([contracts/labels.md](./contracts/labels.md)); ≤ 4 interactions (SC-009) |
+| US4-1 | Box A with 5 items → **Labels** → *Print inventory list* → **Print** | Preview/print shows name, location, date, 5 rows with title, quantity and location/source ([contracts/labels.md](./contracts/labels.md)); ≤ 4 interactions (SC-009) |
 | US4-2 | **Labels** → *Print QR label* | 40 mm QR + container name; decoding it yields `<base>/c/<A-uuid>` ([contracts/deeplink.md](./contracts/deeplink.md)) |
 | US4-3 (Android) | Print/save the QR label; scan with the phone's camera/Lens | Opens the app (or Chrome tab of the app) on Box A's inventory |
 | US4-3 (all, incl. iPhone) | In installed app: **Scan** → point at label | Box A inventory opens; **Use one** → SC-003 ≤ 3 interactions |
@@ -163,6 +163,7 @@ Prepare: item "Cordless drill" in container "Tool case" at location "Garage"; co
 | US4-5 | Delete Box A; scan its label | "Container not found" — never another container |
 | US4-5 (iOS camera app) | Scan with iOS Camera (opens Safari) | Guidance "Open the app from your Home Screen and tap Scan" (research R8) |
 | US4-6 | **Save / Share PDF** for both label kinds | PDF file shared/downloaded; opens and prints later |
+| FR-016 | Put Box A on Shelf 3. Assign one item to Workbench. Open the list, then move the box in a second tab. | Print and PDF retain “Workbench · own” and “Shelf 3 · via box”. Reopen: only inherited rows follow the move. Clear the box location and reopen: those rows say “No location known”. QR content never changes. |
 | Edge | Empty container list label | Header + "No items" |
 | Edge | Container with 120 items → list label | Multiple pages, header repeated, no row cut or missing (row count = 120) |
 | Edge | iOS Home Screen app → **Print** | Share sheet with PDF opens; "Print" available (research R10) |
@@ -170,7 +171,7 @@ Prepare: item "Cordless drill" in container "Tool case" at location "Garage"; co
 
 ## 5. Automated test gates (constitution: Development Workflow & Quality Gates)
 
-`npm test` and `npm run e2e` MUST include and pass (CI runs them on every PR and on `main` before any image is deployed — [contracts/ci-cd.md](./contracts/ci-cd.md)):
+`npm test` and `npm run e2e` MUST include and pass (run available suites from the first implementation PR, including browser tests against the production build before T025; require the complete suite before any release — [contracts/ci-cd.md](./contracts/ci-cd.md)):
 
 | Gate | Covered by |
 |---|---|

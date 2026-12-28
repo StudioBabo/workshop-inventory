@@ -164,7 +164,9 @@ QR code from inside the app and confirming the container's inventory opens.
 
 1. **Given** container "Box A" with 5 items, **When** the user chooses "print inventory
    list", **Then** a printable document is produced showing the container name, its
-   location, the print date and each item's title and quantity.
+   location, the generation date and each item's title, quantity and resolved location.
+   An item stored at the Workbench shows “Workbench · own” even when the box is on
+   Shelf 3. An item following the box shows “Shelf 3 · via box”.
 2. **Given** container "Box A", **When** the user chooses "print QR label", **Then** a
    printable label is produced showing a QR code and the container's name in
    human-readable text.
@@ -191,8 +193,10 @@ QR code from inside the app and confirming the container's inventory opens.
   in full.
 - **Missing title**: an item cannot be saved without a title; the user is told the title
   is required. Titles consisting only of spaces count as missing.
-- **Cancelling mid-add**: backing out of the title or quantity step discards the draft
-  item; nothing is saved and no partial item appears in the inventory.
+- **Cancelling mid-add**: Back from quantity returns to title without losing the title,
+  quantity or selected container and location. Next restores the entered quantity. Back
+  from title, Cancel from either step or closing the app discards the item draft. No
+  partial item is saved. Containers or locations already confirmed inline remain saved.
 - **Duplicate names**: two items, containers or locations may share the same name; search
   results and pickers show enough context (container, location) to tell them apart.
 - **Deleting a container that holds items**: after confirmation, the items are kept and
@@ -265,7 +269,7 @@ QR code from inside the app and confirming the container's inventory opens.
 - **FR-016**: The system MUST resolve an item's location as follows: the item's own
   location if set; otherwise its container's location if the item is in a container that
   has a location; otherwise "no location known". This resolved location MUST be used
-  consistently in item views, container inventories, search results and printed labels,
+  consistently in item views, container inventories, search results and inventory lists,
   and MUST indicate whether it is the item's own or inherited from the container.
 - **FR-017**: Changing a container's location MUST immediately change the resolved
   location of all its items that have no location of their own.
@@ -298,7 +302,9 @@ QR code from inside the app and confirming the container's inventory opens.
 
 - **FR-027**: For any container, users MUST be able to generate a printable inventory
   list containing the container name, its location (or "no location"), the generation
-  date, and the title and quantity of every item in the container at that moment.
+  date, and each item's title, quantity and resolved location with its source (FR-016),
+  or “No location known”. Preview, print and saved file MUST use the same snapshot
+  taken when the preview opens. Reopen the preview to capture changes.
 - **FR-028**: For any container, users MUST be able to generate a printable QR label
   containing a QR code and the container name in human-readable text.
 - **FR-029**: The QR code MUST encode a deeplink to the container. The app MUST offer its
@@ -406,7 +412,7 @@ QR code from inside the app and confirming the container's inventory opens.
   printer integration, label size templates and batch printing of many containers are out
   of scope for v1.
 - **Inventory list is a snapshot**: a printed inventory list reflects the contents at the
-  time of printing and must be re-printed to reflect later changes; the QR label always
+  time the preview opens and must be regenerated to reflect later changes; the QR label always
   leads to the live inventory.
 - **Adjustment types**: quantity changes are increments (restock) and decrements (use), by
   one or by an entered amount, plus setting an exact value; no history log of adjustments

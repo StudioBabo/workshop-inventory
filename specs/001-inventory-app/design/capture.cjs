@@ -77,7 +77,13 @@ async function main() {
     await snap('search');
     await go('search?q=flux%20capacitor');
     await snap('empty');
-    await go('containers/'+box+'/labels/list');
+    const label = n => go('containers/'+box.slice(0,-1)+n+'/labels/list');
+    await label(5); // Plumbing tub: neither container nor item has a location.
+    assert.match(await page.locator('#paper tbody').innerText(), /No location known/);
+    await label(2); // Tool case: the tape measure has its own location.
+    const row = name => page.locator('#paper tbody tr').filter({hasText:name}).innerText();
+    assert.match(await row('Tape measure'), /Workbench · own/);
+    assert.match(await row('Combination pliers'), /Garage – Pegboard · via box/);
     await snap('list-label');
     await go('containers/'+box+'/labels/qr');
     await snap('qr-label');
@@ -93,6 +99,25 @@ async function main() {
     await page.click('a.open[href="#/items/i5"]');
     await page.waitForSelector('.panes.two');
     await snap('desktop');
+    // Run extra navigation checks after the gallery so focus and hover cannot alter it.
+    await page.setViewportSize({width:390,height:844});
+    await go('items');
+    await page.click('.dock a');
+    await page.fill('#w-title', 'M3 standoffs brass');
+    await page.click('#next');
+    await page.fill('#w-qty', '2.5');
+    await page.click('#lead');
+    assert.equal(await page.inputValue('#w-title'), 'M3 standoffs brass');
+    await page.click('#next');
+    assert.equal(await page.inputValue('#w-qty'), '2.5');
+    await page.click('#cancel');
+    await page.waitForSelector('.item');
+    assert.equal(await page.locator('.item').filter({hasText:'M3 standoffs brass'}).count(), 0);
+    await page.click('.dock a');
+    assert.equal(await page.inputValue('#w-title'), '');
+    await page.fill('#w-title', 'Discard this draft');
+    await page.click('#lead');
+    await page.waitForSelector('.item');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }

@@ -96,6 +96,10 @@ unchanged. Require [visual evidence](quickstart.md#visual-acceptance) per UI inc
 ## CI/CD
 
 Full contract: [contracts/ci-cd.md](./contracts/ci-cd.md) (research R20).
+The table describes the enabled pipeline. [Bootstrap rules](./contracts/ci-cd.md#bootstrap-and-release-gates):
+`proto` and `verify` from T006, `image` from the PR introducing T025. During setup,
+merges are code-only. No release until the owner has verified isolation, completed
+T070–T074 and authorized automation.
 
 | Stage | When | What |
 |---|---|---|
@@ -130,7 +134,7 @@ below are post-revision.
 | **IV. Clear, Simple Organization Model** | Items/Containers/Locations only; ≤ 1 container per item; one inheritance rule applied everywhere | Exactly 3 aggregates (`EntityType` ITEM/CONTAINER/LOCATION); image blobs are an attribute of Item, not a new organizational concept; events carry only ids; whereabouts always computed by the single `resolveLocation()` (**P-4**) for item views, container inventory, location view, search and labels; no nesting. | ✅ PASS |
 | **V. Physical-World Bridge & Simplicity** | Labels reflect inventory at print time; every QR opens the container in the app; deeplink valid for container lifetime; YAGNI (no accounts/sync/sharing) | `LabelDocument` snapshot from committed projections, shared by print + PDF ([labels.md](./contracts/labels.md)); deeplink **`https://softroad.ch/c/<uuid>`** (production origin now fixed), container `entity_id` immutable/never reused, host-agnostic in-app scanner ([deeplink.md](./contracts/deeplink.md)). **YAGNI**: no backend, accounts, sync or analytics are built; sync/multi-user is an **extension path only** (envelope fields + rules documented in events.md, envelope numbers 9–15 left undefined). Event sourcing and protobuf are an explicit user decision (PR #2) implemented in-house (~few hundred lines, one runtime dependency `@bufbuild/protobuf`), not a speculative feature; CI/CD and container image are delivery infrastructure, not product features. | ✅ PASS (iOS system-camera limitation documented, see Risks) |
 | **Product Constraints** | Single user; one-handed, large targets; no data to third parties; instant for thousands of items; larger text sizes | No accounts; Material 3 ≥ 48 px targets, primary actions bottom-reachable. **No third-party network calls**: self-hosted WASM/fonts, no CDN/analytics; image CSP `connect-src 'self'` restricts connections; e2e detects cross-origin requests; buf generation uses only built-in well-known types (no BSR fetch); inventory data never leaves the device — CI/CD and GHCR handle only the app image. In-memory search over projections + virtual scroll; quantity tap = one small transaction; `rem` typography + iOS Dynamic Type (research R16). | ✅ PASS |
-| **Workflow & Quality Gates** | Independently testable stories; automated tests for inheritance, quantity, persistence, search; interaction counts verified at review | Stories map to independent increments (Foundation incl. event store → P1 items → P2 organize/search → P3 labels); mandated suites + event-store rule tests + replay property tests listed in [quickstart.md](./quickstart.md) §5 and run by CI on **every PR** and again on `main` before any deploy; the user merges only when they are green ([ci-cd.md](./contracts/ci-cd.md)); interaction-count table in routes.md for review. | ✅ PASS |
+| **Workflow & Quality Gates** | Independently testable stories; automated tests for inheritance, quantity, persistence, search; interaction counts verified at review | Stories map to independent increments (Foundation incl. event store → P1 items → P2 organize/search → P3 labels); mandated suites + event-store rule tests + replay property tests listed in [quickstart.md](./quickstart.md) §5 and run by CI as each suite lands on **every implementation PR** and again on `main` before any deploy; the user merges only when they are green ([ci-cd.md](./contracts/ci-cd.md)); interaction-count table in routes.md for review. | ✅ PASS |
 
 **Gate result: PASS** — no violations; Complexity Tracking not required. The added
 architecture (event log, protobuf codegen, container, pipeline) adds no user-facing
@@ -301,7 +305,8 @@ deploy-to-runtime, origins). The former open item — production origin (R13) �
 1. **Foundation**: workspace, PWA scaffold, `proto/` + buf config + codegen, event store
    (Dexie schema v1, `EventStore`, `CommandBus`, blobs, rebuild) with rule tests
    E-1…E-7 / P-1…P-4, domain modules + their tests; **CI skeleton** (`proto`, `verify`
-   jobs) from the first PR.
+   jobs) from the first implementation PR. Include the pure three-kind search matcher
+   and tests from T050/T052 before the first merge; integration and UI remain in US3.
 2. **Delivery pipeline**: `Dockerfile`, `deploy/nginx/default.conf`, `deploy/smoke.sh`,
    `deploy/compose.yaml`, `image` job (e2e against the container), isolated GHCR jobs,
    `preview.yml`, `rescan.yml`, host boundary and race tests,
@@ -330,7 +335,7 @@ deploy-to-runtime, origins). The former open item — production origin (R13) �
 | Workflow-capable repository writer | Can request production secrets and replace the app, despite normal job separation | Treat write access as production access. Minimize tokens, require strong account authentication, review workflows; forced commands limit host damage, not malicious app code. |
 | Shared dev preview | Unmerged code can read dev data and leave a service worker behind | Disposable data/profile only. Clear dev site data; verify version after main replaces preview. |
 | DNS delegation failures observed 2026-12-27 | Neither hosted origin usable at check time | Block remote rollout and real labels until [origin readiness](./contracts/deeplink.md#origin-readiness) passes. |
-| Runtime host, reverse proxy (TLS) and the `DEV_*` / `PROD_*` Actions secrets do not exist yet | Deploy jobs cannot run until provisioned | Assumption documented (container-image.md §Runtime contract, ci-cd.md §Required configuration); PR gates and GHCR publish work without them; deploy jobs fail loudly (smoke test) rather than silently. |
+| Runtime host, reverse proxy (TLS) and the `DEV_*` / `PROD_*` Actions secrets do not exist yet | Deploy jobs cannot run until provisioned | Assumption documented (container-image.md §Runtime contract, ci-cd.md §Required configuration); run read-only PR gates without them. Keep privileged jobs disabled until the bootstrap conditions are met. Once enabled, missing prerequisites fail closed and alert the owner. |
 | A merged change reaches production without a further stop | A defect the checks miss goes live | Accepted by the user: PR review is the control. Smoke + e2e run on the published digest, development must deploy healthily first, rollback redeploys an earlier `sha-*` image. Rollback cannot repair local data or guarantee older code can read newer events. |
 | Event-log growth / rebuild cost | Slower start-up only when the projector changes | Normal start reads projections; rebuild only on `PROJECTOR_VERSION` change; measured in hardening at 5,000 items. Compaction deliberately not in v1 (E-5). |
 | Breaking an event schema after release | Old events undecodable → data loss (Principle III) | `buf breaking` on every PR and on `main` before deploy; golden binary fixtures; additive-only rules + upcasters (events.md §Versioning). |

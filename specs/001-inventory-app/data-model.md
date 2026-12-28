@@ -318,13 +318,16 @@ inventory state). Full output contract: [contracts/labels.md](./contracts/labels
 
 | Variant | Fields |
 |---|---|
-| `InventoryListLabel` | `kind: 'inventory-list'`, `containerId`, `containerName`, `locationText` (resolved container location name or "No location"), `generatedAt` (number), `items: { title, quantity }[]` sorted by title (collator), `empty: boolean` |
+| `InventoryListLabel` | `kind: 'inventory-list'`, `containerId`, `containerName`, `locationText` (resolved container location name or "No location"), `generatedAt` (number), `items: { title, quantity, locationName: string or null, source: own / container / none }[]` sorted by title (collator), `empty: boolean` |
 | `QrLabel` | `kind: 'qr'`, `containerId`, `containerName`, `deeplinkUrl` (production: `https://softroad.ch/c/<containerId>`, see [contracts/deeplink.md](./contracts/deeplink.md)), `qrMatrix` (ECC M, from `qrcode.create`) |
+
+Resolve each inventory row once at preview open (P-4). Copy the location name and source,
+not a live reference. The QR variant carries no item data.
 
 ## Transient: Add-item draft (memory only, never persisted, never an event)
 
 ```text
-Draft { title: string; quantity: number = 1; containerId: string|null; locationId: string|null }
+Draft { title: string; quantityInput: string = "1"; containerId: string|null; locationId: string|null }
 
 [start] → TitleStep --next (title valid)--> QuantityStep --save--> Saved (one command tx: ItemCreated)
               │  ▲                              │
@@ -332,6 +335,9 @@ Draft { title: string; quantity: number = 1; containerId: string|null; locationI
               └──back/cancel/app closed──> Discarded (nothing written)
 ```
 
+- Back from quantity returns to title with **all** fields intact, including raw quantity
+  input. Next restores it. Validate and convert to a whole number before committing.
+  Cancel on either step, Back from title or closing the app discards the item draft.
 - Preselection: `containerId`/`locationId` come from the route query (add from container
   inventory, FR-010; "add another" from item detail, FR-009) — see
   [contracts/routes.md](./contracts/routes.md).

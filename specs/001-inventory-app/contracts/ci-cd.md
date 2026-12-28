@@ -8,6 +8,26 @@
 runs on development and then automatically on production. The owner may temporarily
 replace development with a PR preview. That path cannot promote to production.
 
+## Bootstrap and release gates
+
+The workflow table below describes the enabled pipeline. During initial construction:
+
+- **First implementation PR (T006) until T025:** require green `proto` and `verify` on
+  the current revision. Run all available suites, including browser tests against the
+  served production build as they land. Keep the PR open until the constitution's
+  quantity, inheritance, durable-write and three-kind search tests run and pass.
+  Record `image` as **not yet implemented**, not passed. No publishing, deployment,
+  preview or rollback. A bootstrap merge approves code only.
+- **Starting with the PR introducing T025:** require green `proto`, `verify` and
+  `image` on that PR and every subsequent PR. Removing or skipping a job cannot
+  restore bootstrap status. Missing, cancelled, stale or failed required results block
+  merge. On GitHub Free the owner checks the results manually before merging.
+- **Release enablement is separate:** keep privileged paths disabled until the owner
+  has verified access separation, staging and the applicable operator prerequisites
+  (T070–T074), and authorized the automation. No retroactive release of bootstrap
+  merges. Once enabled, the owner's application merge is the sole release decision;
+  there is no second production approval. No bootstrap exception applies to releases.
+
 ## Workflow files
 
 | Workflow | Trigger | Result |
@@ -36,8 +56,7 @@ Pass inputs via `env:` and quote them; never interpolate expressions into shell 
    Keep merge-result verification separate. Build a multi-arch OCI archive as below,
    scan both variants and test the amd64 variant from that archive. After success,
    upload the exact archive as an immutable Actions artifact with short retention
-   and a run/attempt-specific name. No registry push. Merge only on green `proto`,
-   `verify`, `image` (owner policy, not enforced branch protection on this Free repo).
+   and a run/attempt-specific name. No registry push. The [merge rule](#bootstrap-and-release-gates) applies from this job’s first PR.
 3. **`build`** (main only, read only): after both checks, build the pushed commit once.
    Both CI builds use Buildx/QEMU, amd64 + arm64, full source SHA, OCI source/revision
    labels and per-platform SBOMs. No credentials, host mounts or privileged entitlements
@@ -191,7 +210,11 @@ ghcr\.io/zuercheram/workshop-inventory:pr-[1-9][0-9]*-[0-9a-f]{40}@sha256:[0-9a-
 
 Keep repo and package private; grant the repo's workflow token package access. Configure
 `DEV_` and `PROD_` sets of `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_KEY` and
-`DEPLOY_SSH_KNOWN_HOSTS` as repository secrets **only after host restrictions are tested**.
+`DEPLOY_SSH_KNOWN_HOSTS` as repository secrets **only after T070–T073 pass and Amos verifies agents cannot reach production**,
+including indirectly through accounts, devices, workflow edits and package writes.
+If shared repository secrets cannot be isolated, treat the repository as production:
+record controls, residual risk and review date. If dev, untrusted code or agents can
+obtain production privileges, do not provision secrets or enable deployment.
 Map each set explicitly in its own caller to named reusable inputs/secrets. Dev never
 needs production values. Fix the public host mapping in trusted workflow code.
 
