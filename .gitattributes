@@ -1,0 +1,2 @@
+# Golden events must stay byte-identical: no end-of-line conversion.
+*.bin binary
