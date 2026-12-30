@@ -61,7 +61,7 @@ These are captures of the approved prototype, **not** screenshots of a released 
 | **Inventory list** | **QR label** | **About** |
 |:---:|:---:|:---:|
 | [![Inventory list: Snapshot at preview time](screens/list-label.png)](screens/list-label.png) | [![QR label: Demo link only](screens/qr-label.png)](screens/qr-label.png) | [![About: Demo copy only](screens/about.png)](screens/about.png) |
-| Snapshot at preview time | Demo link only | Demo copy only |
+| Tool case · own and inherited locations | Demo link only | Demo copy only |
 
 ### Desktop · 1280 × 900
 
@@ -98,7 +98,7 @@ Use [tokens.css](tokens.css) as the reference for the Angular theme. Bundle the 
 - Use [the shell rules](../contracts/routes.md#global-shell) for quantity shortcuts, photo placement and feedback priority. Only the last committed count adjustment can be undone, never photo changes or deletion.
 - Demo data, localStorage, hash routes, demo reset and inline assets/scripts are **not** app architecture. Use the planned event store, path routes, service worker, offline fonts and strict CSP. Never ship the demo, its data or its reset control. In About, show real version, storage and installation information and warnings per [routes](../contracts/routes.md).
 - Use the scanner frame, **not** the simulated-label buttons, with the real camera, photo fallback, permission states and iOS guidance. Demo QR links point to `prototype.invalid`: never attach them to boxes. Implement [production links](../contracts/deeplink.md).
-- Keep the label preview layout, but implement real print, PDF save/share and page rules from [labels](../contracts/labels.md), not the demo HTML download. Render real thumbnails when present. Prioritize the written accessibility and stale-Undo safeguards even if a frame omits them.
+- Keep the two-column inventory list. Under each bold item title wrap the location and source (own, via box or No location known); keep quantities right-aligned. For both label kinds implement real print, PDF save/share and page rules from [labels](../contracts/labels.md), not the demo HTML download. Render real thumbnails when present. Prioritize the written accessibility and stale-Undo safeguards even if a frame omits them.
 
 ## Review checklist
 
@@ -106,10 +106,10 @@ Use [tokens.css](tokens.css) as the reference for the Angular theme. Bundle the 
 
 | Increment | Required evidence as it lands |
 |---|---|
-| Shell and US1 · T017–T020, T034–T042 | Items, both wizard steps, invalid, detail, adjustment, Undo, zero, About and desktop. Verify Add → Next → Save, Add another, one-tap counts, Undo and keyboard use. |
+| Shell and US1 · T017–T020, T034–T042 | Items, both wizard steps, invalid, detail, adjustment, Undo, zero, About and desktop. Verify quantity → Back → Next retains the draft and exiting discards it. Check Add → Next → Save, Add another, one-tap counts, Undo and keyboard use. |
 | US2 · T043–T049 | Both lists and detail views, picker and delete confirmation. Verify moving a box and overriding its location. |
 | US3 · T050–T054 | Grouped and empty results. Count in place; open a result and go back without losing context. |
-| US4 · T055–T063 | Both previews, scan and missing link. Check actual printed output and real device behavior separately. |
+| US4 · T055–T063 | Both previews, mixed and unknown locations, scan and missing link. Check actual printed output and real device behavior separately. |
 | Cross-cutting · T066–T067, T076 | Repeat at 320, 390, 899, 900 and 1280 px; enlarge text to 200%, test a software keyboard and verify no inaccessible actions, clipping or overlap. |
 
 Use the same sample titles, containers and counts in **test-only fixtures**. Freeze time, load fonts, disable animations, fix browser/OS, locale, dimensions and pixel ratio. First compare the **actual app** to this gallery by eye; record each permitted difference (e.g. real camera or OS controls). Reject unapproved changes to layout, typography, colors, interaction counts or states. Only then approve app-specific Playwright baselines. Later diffs must fail CI and include expected, actual and diff images for review. Do not update baselines just to silence failures. No automatic comparison of two prototype renders counts as app acceptance.

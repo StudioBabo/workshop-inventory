@@ -2878,12 +2878,17 @@ function qrSvg(text) {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
   return `<svg class="qr" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="100%" height="100%" fill="#fff"/><path d="${d}"/></svg>`;
 }
+function inventoryRow(i) {
+  const { loc, source } = resolve(i);
+  const where = loc ? `${esc(loc.name)} · ${source === 'own' ? 'own' : 'via box'}` : 'No location known';
+  return `<tr><td><strong>${esc(i.title)}</strong><br>${where}</td><td>${fmt(i.qty)}</td></tr>`;
+}
 function labelView(c, kind) {
   const l = place(c.locationId), now = new Date().toLocaleString('en-CH', { dateStyle: 'medium', timeStyle: 'short' });
   const paper = kind === 'qr'
     ? `<div class="paper" id="paper"><div class="qrlabel">${qrSvg(deeplink(c.id))}<b>${esc(c.name)}</b></div></div>`
     : `<div class="paper" id="paper"><table><thead><tr class="head"><th colspan="2"><b>${esc(c.name)}</b>Location: ${esc(l?.name || 'no location')}<br>Printed: ${now}</th></tr><tr><th>Item</th><th>Qty</th></tr></thead>
-      <tbody>${inBox(c.id).map(i => `<tr><td>${esc(i.title)}</td><td>${fmt(i.qty)}</td></tr>`).join('') || '<tr><td colspan="2">No items</td></tr>'}</tbody></table></div>`;
+      <tbody>${inBox(c.id).map(inventoryRow).join('') || '<tr><td colspan="2">No items</td></tr>'}</tbody></table></div>`;
   return {
     html: `<div class="narrow"><p class="notice noprint">${kind === 'qr' ? '<b>Prototype label.</b> It encodes a placeholder address — don’t stick it on a real box. Prints at 40 × 40 mm.' : 'A snapshot of the contents right now. Reprint after changes.'}</p>${paper}</div>`,
     dock: `<button class="btn" data-act="save-label" data-id="${c.id}" data-kind="${kind}">Save file</button><button class="btn primary" data-act="print">${icon('print')}Print</button>`

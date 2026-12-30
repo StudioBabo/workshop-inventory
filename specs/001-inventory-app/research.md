@@ -254,7 +254,7 @@ Versions below were checked against the npm registry and vendor docs on 2026-11-
     black on white, no anti-aliasing (`crispEdges`).
   - **Inventory list layout**: `@page { size: auto; margin: 12mm }` (A4 or Letter per
     printer), header (container name, location or "no location", generation date/time),
-    table with title + quantity; `thead { display: table-header-group }` repeats the
+    table with title, resolved location/source below it, and quantity (FR-016); `thead { display: table-header-group }` repeats the
     header on each page, `tr { break-inside: avoid }` prevents cut-off rows (edge case
     "Long inventories"); empty container prints an explicit "No items" row.
 - **Rationale**: Print CSS is the lowest-effort, highest-fidelity path on Android Chrome
@@ -550,15 +550,16 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
     deeplinks are `https://softroad.ch/c/<uuid>` (frozen,
     [contracts/deeplink.md](./contracts/deeplink.md)).
   - **Registry**: GitHub Container Registry, image
-    **`ghcr.io/zuercheram/workshop-inventory`** (private, amd64 + arm64). Tags identify
+    **`ghcr.io/studiobabo/workshop-inventory`** (private, amd64 + arm64). Tags identify
     builds; only the digest pins content. Short-lived job credentials avoid stored PATs.
   - **Pipeline** ([contract](./contracts/ci-cd.md)): ordinary PRs verify without publishing.
     Owner dispatch from main may replace dev with a tested PR head. Main takes precedence
     and automatically promotes its tested digest through healthy dev to production.
     Separate untrusted builds/tests from registry writers and SSH jobs; serialize delivery
     runs and reject stale previews. Rollback only to a recorded successful release.
-  - **Trust boundary**: Free private repository secrets are not branch-isolated. Explicit
-    mappings avoid accidental sharing but cannot stop a malicious workflow writer.
+  - **Trust boundary**: The source is public. Protect deployment credentials in separate
+    main-only environments backed by distinct Bitwarden projects. Require independent
+    enforcement of release authority outside this repository.
     Host-owned configuration and per-environment forced commands on separate rootless
     daemons prevent a deploy key from granting arbitrary shell or Compose access.
   - **Runtime-level assumption**: TLS termination, HTTP→HTTPS redirect, HSTS and
@@ -568,8 +569,8 @@ The `contracts/events.proto` header pin (buf 1.75 + protoc-gen-es 2.17 → @bufb
 - **Rationale**:
   - The user requires image build, push to a registry and deployment of the new image
     version to the container runtime. The repo is on GitHub, so GHCR + Actions need no
-    extra accounts or credentials for publishing (`GITHUB_TOKEN`), and package
-    visibility can follow the repo.
+    extra accounts or credentials for publishing (`GITHUB_TOKEN`), and the package
+    remains private independently of source visibility.
   - **Tag + digest pinning** makes deploys reproducible and makes "what passed on dev
     is what runs on prod" literally true; `latest` is never what a runtime resolves.
   - SSH + `docker compose pull && up -d` is the smallest mechanism that works with any

@@ -44,7 +44,7 @@ Technical approach (user-chosen stack, see [research.md](./research.md)):
   per-aggregate `sequence`, reserved fields 9–15 for actor/device) is the unit a later
   multi-user / backend-sync spec can ship as-is (events.md §Extension path).
 - **Deployment (R19, R20)**: multi-stage `Dockerfile` → nginx static image
-  `ghcr.io/zuercheram/workshop-inventory` ([contracts/container-image.md](./contracts/container-image.md)),
+  `ghcr.io/studiobabo/workshop-inventory` ([contracts/container-image.md](./contracts/container-image.md)),
   pulled by the container runtime; TLS/reverse proxy at runtime level. GitHub Actions
   verifies every PR and on `main` builds, tests, pushes (`sha-*` + `latest`) and deploys
   via a restricted SSH command ([contracts/ci-cd.md](./contracts/ci-cd.md)).
@@ -81,7 +81,7 @@ unchanged. Require [visual evidence](quickstart.md#visual-acceptance) per UI inc
 
 **Target Platform**: Installable PWA, mobile-first: Android (Chrome, current) and iOS/iPadOS 26+ (Safari / Home Screen web app); the responsive desktop rail and split view are a v1 design target (FR-035). Served by an nginx container image; **production origin `https://softroad.ch`**, **development origin `https://dev.softroad.ch`** (both at origin root `/`; research R20)
 
-**Deployment**: OCI image `ghcr.io/zuercheram/workshop-inventory` (multi-stage `Dockerfile`: `node:24-alpine` build → `nginxinc/nginx-unprivileged:1.30-alpine`, port 8080, read-only, `/healthz`, `/version.json`; linux/amd64 + arm64), pulled and run by a container runtime with Docker Compose (`deploy/compose.yaml`). **Assumption**: TLS termination, HTTP→HTTPS redirect and host routing for both domains are provided by a reverse proxy at the container-runtime level, not by the image ([contracts/container-image.md](./contracts/container-image.md) §Runtime contract)
+**Deployment**: OCI image `ghcr.io/studiobabo/workshop-inventory` (multi-stage `Dockerfile`: `node:24-alpine` build → `nginxinc/nginx-unprivileged:1.30-alpine`, port 8080, read-only, `/healthz`, `/version.json`; linux/amd64 + arm64), pulled and run by a container runtime with Docker Compose (`deploy/compose.yaml`). **Assumption**: TLS termination, HTTP→HTTPS redirect and host routing for both domains are provided by a reverse proxy at the container-runtime level, not by the image ([contracts/container-image.md](./contracts/container-image.md) §Runtime contract)
 
 **CI/CD**: GitHub Actions — see §CI/CD below and [contracts/ci-cd.md](./contracts/ci-cd.md)
 
@@ -96,20 +96,26 @@ unchanged. Require [visual evidence](quickstart.md#visual-acceptance) per UI inc
 ## CI/CD
 
 Full contract: [contracts/ci-cd.md](./contracts/ci-cd.md) (research R20).
+The table describes the enabled pipeline. [Bootstrap rules](./contracts/ci-cd.md#bootstrap-and-release-gates):
+`proto` and `verify` from T006, `image` from the PR introducing T025. During setup,
+merges are code-only. No release until the owner has verified isolation, completed
+T070–T074 and authorized automation.
 
 | Stage | When | What |
 |---|---|---|
 | **PR gates** | every pull request to `main` | `proto` (buf format/lint/breaking vs `main`, identical contract copies) · `verify` (`npm ci`, lint, unit tests incl. constitution + event-store suites, `ng build`) · `image` (build the image, run it, HTTP smoke test, Playwright e2e against the container). No push, no deploy secrets, no deploy. |
-| **Release decision** | the user merges the PR | The only manual gate. Merge only with green checks; GitHub cannot enforce this on the current plan (ci-cd.md §Jobs, merge rule). |
+| **Release decision** | Amos merges the PR | The only manual release gate. Require stable checks through `main-quality-gates`. Until each applicable check is enforced, Amos verifies it on the exact PR head before merging. See [bootstrap rules](./contracts/ci-cd.md#bootstrap-and-release-gates). |
 | **Preview** | owner dispatch on `main` with PR number | Reuse the tested PR CI archive for the exact open head without rebuilding; publish `pr-<number>-<sha>` digest to dev only. No path to prod. |
 | **Release** | push to `main` | Re-run checks; isolated build → publish candidate → read-only test and scan → promote same digest to `sha-*` and `latest`. |
 | **Development** | automatic after promotion | Replace any preview via restricted SSH; check public health, headers and version. Lock only deployment through smoke testing; recheck refs inside the lock so stale previews cannot overwrite a newer release. |
 | **Production** | automatic after dev success | Same tested digest, separate key and rootless runtime, public smoke on `https://softroad.ch`. |
 | Rollback | manual `workflow_dispatch` from `main` | Validate a previously successful release by tag and digest against deployment history. |
 
+**Platform dependency:** `StudioBabo/softroad-infrastructure` owns the [release authorization interface](./contracts/ci-cd.md#platform-authorization-dependency). Its reviewed contract is a prerequisite for completing T024, T027–T032 and T072–T074. Local application work and read-only verification do not depend on it.
+
 **Before enabling deployment:** secure DNS, install the host-owned Compose configuration
-and forced commands, test account isolation, then add explicitly mapped `DEV_`/`PROD_`
-SSH secrets. See [required configuration](./contracts/ci-cd.md#required-configuration-and-residual-risk).
+and forced commands, test account isolation, then enable separate main-only environments
+with distinct Bitwarden projects and independent authorization. See [required configuration](./contracts/ci-cd.md#required-configuration-and-residual-risk).
 Keep GHCR private; use short-lived tokens. Require reviewed install scripts, digest pins,
 SBOMs, dependency and container scans, and HSTS. These are planned controls, not live settings.
 
@@ -130,7 +136,7 @@ below are post-revision.
 | **IV. Clear, Simple Organization Model** | Items/Containers/Locations only; ≤ 1 container per item; one inheritance rule applied everywhere | Exactly 3 aggregates (`EntityType` ITEM/CONTAINER/LOCATION); image blobs are an attribute of Item, not a new organizational concept; events carry only ids; whereabouts always computed by the single `resolveLocation()` (**P-4**) for item views, container inventory, location view, search and labels; no nesting. | ✅ PASS |
 | **V. Physical-World Bridge & Simplicity** | Labels reflect inventory at print time; every QR opens the container in the app; deeplink valid for container lifetime; YAGNI (no accounts/sync/sharing) | `LabelDocument` snapshot from committed projections, shared by print + PDF ([labels.md](./contracts/labels.md)); deeplink **`https://softroad.ch/c/<uuid>`** (production origin now fixed), container `entity_id` immutable/never reused, host-agnostic in-app scanner ([deeplink.md](./contracts/deeplink.md)). **YAGNI**: no backend, accounts, sync or analytics are built; sync/multi-user is an **extension path only** (envelope fields + rules documented in events.md, envelope numbers 9–15 left undefined). Event sourcing and protobuf are an explicit user decision (PR #2) implemented in-house (~few hundred lines, one runtime dependency `@bufbuild/protobuf`), not a speculative feature; CI/CD and container image are delivery infrastructure, not product features. | ✅ PASS (iOS system-camera limitation documented, see Risks) |
 | **Product Constraints** | Single user; one-handed, large targets; no data to third parties; instant for thousands of items; larger text sizes | No accounts; Material 3 ≥ 48 px targets, primary actions bottom-reachable. **No third-party network calls**: self-hosted WASM/fonts, no CDN/analytics; image CSP `connect-src 'self'` restricts connections; e2e detects cross-origin requests; buf generation uses only built-in well-known types (no BSR fetch); inventory data never leaves the device — CI/CD and GHCR handle only the app image. In-memory search over projections + virtual scroll; quantity tap = one small transaction; `rem` typography + iOS Dynamic Type (research R16). | ✅ PASS |
-| **Workflow & Quality Gates** | Independently testable stories; automated tests for inheritance, quantity, persistence, search; interaction counts verified at review | Stories map to independent increments (Foundation incl. event store → P1 items → P2 organize/search → P3 labels); mandated suites + event-store rule tests + replay property tests listed in [quickstart.md](./quickstart.md) §5 and run by CI on **every PR** and again on `main` before any deploy; the user merges only when they are green ([ci-cd.md](./contracts/ci-cd.md)); interaction-count table in routes.md for review. | ✅ PASS |
+| **Workflow & Quality Gates** | Independently testable stories; automated tests for inheritance, quantity, persistence, search; interaction counts verified at review | Stories map to independent increments (Foundation incl. event store → P1 items → P2 organize/search → P3 labels); mandated suites + event-store rule tests + replay property tests listed in [quickstart.md](./quickstart.md) §5 and run by CI as each suite lands on **every implementation PR** and again on `main` before any deploy; the user merges only when they are green ([ci-cd.md](./contracts/ci-cd.md)); interaction-count table in routes.md for review. | ✅ PASS |
 
 **Gate result: PASS** — no violations; Complexity Tracking not required. The added
 architecture (event log, protobuf codegen, container, pipeline) adds no user-facing
@@ -301,7 +307,8 @@ deploy-to-runtime, origins). The former open item — production origin (R13) �
 1. **Foundation**: workspace, PWA scaffold, `proto/` + buf config + codegen, event store
    (Dexie schema v1, `EventStore`, `CommandBus`, blobs, rebuild) with rule tests
    E-1…E-7 / P-1…P-4, domain modules + their tests; **CI skeleton** (`proto`, `verify`
-   jobs) from the first PR.
+   jobs) from the first implementation PR. Include the pure three-kind search matcher
+   and tests from T050/T052 before the first merge; integration and UI remain in US3.
 2. **Delivery pipeline**: `Dockerfile`, `deploy/nginx/default.conf`, `deploy/smoke.sh`,
    `deploy/compose.yaml`, `image` job (e2e against the container), isolated GHCR jobs,
    `preview.yml`, `rescan.yml`, host boundary and race tests,
@@ -327,10 +334,10 @@ deploy-to-runtime, origins). The former open item — production origin (R13) �
 | Browser storage eviction (esp. if used only in a Safari tab) | Data loss → violates Principle III | `navigator.storage.persist()`, install prompt, status on `/about`; manual export/backup is out of v1 scope (spec) — candidate follow-up spec. |
 | Production host is now frozen in every printed label (`https://softroad.ch/c/<uuid>`) | Losing/changing the domain or adding a path prefix breaks OS-camera scans of all labels | User-owned domain (R20); app served at origin root; host change treated as a breaking change of deeplink.md; in-app scanner ignores host as fallback. |
 | Labels printed from `dev.softroad.ch` | Point to dev; container only exists in dev's storage | Documented in labels.md / container-image.md; print real labels from production only. |
-| Workflow-capable repository writer | Can request production secrets and replace the app, despite normal job separation | Treat write access as production access. Minimize tokens, require strong account authentication, review workflows; forced commands limit host damage, not malicious app code. |
+| Workflow-capable repository writer | Could request secrets or alter release logic | Keep deployment credentials out of repository secrets. Require main-only environments, independent grant enforcement, host restrictions and tested denials. Block release if a contributor can bypass them. |
 | Shared dev preview | Unmerged code can read dev data and leave a service worker behind | Disposable data/profile only. Clear dev site data; verify version after main replaces preview. |
 | DNS delegation failures observed 2026-12-27 | Neither hosted origin usable at check time | Block remote rollout and real labels until [origin readiness](./contracts/deeplink.md#origin-readiness) passes. |
-| Runtime host, reverse proxy (TLS) and the `DEV_*` / `PROD_*` Actions secrets do not exist yet | Deploy jobs cannot run until provisioned | Assumption documented (container-image.md §Runtime contract, ci-cd.md §Required configuration); PR gates and GHCR publish work without them; deploy jobs fail loudly (smoke test) rather than silently. |
+| Runtime host, reverse proxy (TLS) and separate deployment environments and independent authorization are prerequisites | Deploy jobs cannot run until provisioned | Assumption documented (container-image.md §Runtime contract, ci-cd.md §Required configuration); run read-only PR gates without them. Keep privileged jobs disabled until the bootstrap conditions are met. Once enabled, missing prerequisites fail closed and alert the owner. |
 | A merged change reaches production without a further stop | A defect the checks miss goes live | Accepted by the user: PR review is the control. Smoke + e2e run on the published digest, development must deploy healthily first, rollback redeploys an earlier `sha-*` image. Rollback cannot repair local data or guarantee older code can read newer events. |
 | Event-log growth / rebuild cost | Slower start-up only when the projector changes | Normal start reads projections; rebuild only on `PROJECTOR_VERSION` change; measured in hardening at 5,000 items. Compaction deliberately not in v1 (E-5). |
 | Breaking an event schema after release | Old events undecodable → data loss (Principle III) | `buf breaking` on every PR and on `main` before deploy; golden binary fixtures; additive-only rules + upcasters (events.md §Versioning). |
