@@ -1,62 +1,60 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+// Event-contract gate, identical locally and in CI (contracts/ci-cd.md §Event-contract check).
+// Usage: node scripts/proto-check.mjs [base-ref]   (default: origin/main)
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = process.cwd();
-const localBuf = resolve(root, 'node_modules/.bin/buf');
-const buf = process.env.BUF ?? (existsSync(localBuf) ? localBuf : 'buf');
+const IMPLEMENTATION = 'proto/workshop/inventory/events/v1/events.proto';
+const CONTRACT = 'specs/001-inventory-app/contracts/events.proto';
+const BUF = fileURLToPath(new URL('../node_modules/@bufbuild/buf/bin/buf', import.meta.url));
 
-function git(args) {
-  return spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+// Runs a command and returns its raw stdout; throws `message` plus the tool output on failure.
+function run(message, command, args) {
+  const result = spawnSync(command, args, { maxBuffer: 64 * 1024 * 1024 });
+  if (result.error) throw new Error(`${message}: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`${message}\n${result.stdout}${result.stderr}`.trimEnd());
+  return result.stdout;
 }
+const git = (message, ...args) => run(message, 'git', args);
+const buf = (message, ...args) => run(message, process.execPath, [BUF, ...args]);
 
-function fail(message, output = '') {
-  if (output) process.stderr.write(output);
-  console.error(`proto:check: ${message}`);
-  process.exit(1);
-}
+function check(ref) {
+  const base = git(`unknown base ref: ${ref}`, 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`)
+    .toString()
+    .trim();
 
-const base = process.argv[2] ?? 'origin/main';
-const baseRev = git(['rev-parse', '--verify', '--end-of-options', `${base}^{commit}`]);
-if (baseRev.status !== 0) fail(`unknown base ref: ${base}`);
-
-const baseCommit = baseRev.stdout.trim();
-const baseProtos = git(['ls-tree', '-r', '--name-only', baseCommit, '--', 'proto'])
-  .stdout.split('\n').filter(Boolean);
-
-if (baseProtos.length === 0) {
-  console.log('No contract in base; nothing to compare.');
-  process.exit(0);
-}
-
-const formatted = spawnSync(buf, ['format', '--diff', '--exit-code'], { cwd: root, encoding: 'utf8' });
-if (formatted.status !== 0) {
-  fail('proto files are not buf-formatted', `${formatted.stdout ?? ''}${formatted.stderr ?? ''}`);
-}
-
-const linted = spawnSync(buf, ['lint'], { cwd: root, encoding: 'utf8' });
-if (linted.status !== 0) fail('proto lint failed', `${linted.stdout ?? ''}${linted.stderr ?? ''}`);
-
-const impl = 'proto/workshop/inventory/events/v1/events.proto';
-const mirror = 'specs/001-inventory-app/contracts/events.proto';
-if (!existsSync(impl) || !existsSync(mirror)) fail('contract copy is missing');
-try {
-  execFileSync('cmp', [impl, mirror]);
-} catch {
-  fail('implementation and contract copies differ');
-}
-
-const temp = mkdtempSync(join(tmpdir(), 'proto-base-'));
-try {
-  const archive = execFileSync('git', ['archive', baseCommit], { cwd: root });
-  execFileSync('tar', ['-xf', '-', '-C', temp], { input: archive });
-  const breaking = spawnSync(buf, ['breaking', '--against', temp], { cwd: root, encoding: 'utf8' });
-  if (breaking.status !== 0) {
-    fail(`contract has breaking changes vs ${base}`, `${breaking.stdout ?? ''}${breaking.stderr ?? ''}`);
+  buf('proto files are not buf-formatted', 'format', '--diff', '--exit-code');
+  buf('proto lint failed', 'lint');
+  if (!readFileSync(IMPLEMENTATION).equals(readFileSync(CONTRACT))) {
+    throw new Error(`implementation and contract copies differ: change ${IMPLEMENTATION} and ${CONTRACT} together`);
   }
-} finally {
-  rmSync(temp, { recursive: true, force: true });
+
+  const files = git('cannot list the base contract', 'ls-tree', '-r', '--name-only', base, '--', 'buf.yaml', 'proto')
+    .toString()
+    .split('\n')
+    .filter(Boolean);
+  if (!files.some((file) => file.endsWith('.proto'))) {
+    return `no event contract at ${ref} yet, nothing to compare`;
+  }
+
+  const temp = mkdtempSync(join(tmpdir(), 'proto-base-'));
+  try {
+    for (const file of files) {
+      mkdirSync(dirname(join(temp, file)), { recursive: true });
+      writeFileSync(join(temp, file), git(`cannot read ${file} at ${ref}`, 'show', `${base}:${file}`));
+    }
+    buf(`contract has breaking changes vs ${ref}`, 'breaking', '--against', temp);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+  return `ok against ${ref}`;
 }
 
-console.log(`proto:check: ok against ${base} (${baseProtos.length} contract file(s))`);
+try {
+  console.log(`proto:check: ${check(process.argv[2] ?? 'origin/main')}`);
+} catch (error) {
+  console.error(`proto:check: ${error.message}`);
+  process.exitCode = 1;
+}

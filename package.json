@@ -16,7 +16,7 @@
     "e2e": "playwright test",
     "lint": "eslint .",
     "proto:gen": "buf generate",
-    "proto:check": "node scripts/proto-check.mjs origin/main",
+    "proto:check": "node scripts/proto-check.mjs",
     "prebuild": "npm run proto:gen",
     "pretest": "npm run proto:gen",
     "prestart": "npm run proto:gen",
