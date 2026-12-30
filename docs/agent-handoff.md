@@ -1,6 +1,6 @@
 # Agent handoff convention
 
-Agents working on this repository do not hold GitHub credentials. They
+Specialist agents working on this repository do not hold GitHub credentials. They
 produce patches and reports; the coordinator or the repository owner moves
 those into the repository.
 
@@ -45,18 +45,22 @@ SHA-256 digests and sizes.
 
 The coordinator applies the pack on a clean worktree, re-runs the reported
 checks plus any build, lint or policy gate the repository requires, confirms
-the patch matches the stated scope, then commits and pushes. The owner applies
-or merges when the owner's approval is required.
+the patch matches the stated scope, then pushes a feature branch from `main`
+and opens or updates a pull request as `jasper-softroad`. Amos alone approves
+and merges. A platform change or a proposal does not authorize deployment.
 
-The coordinator's GitHub access is used for integration only. It is never
-shared with, cached in, or reachable from an agent's environment.
+## Identity and review
 
-## GitHub Free
+The coordinator uses a separate GitHub contributor identity backed by a
+GitHub-only Bitwarden Secrets Manager project. Do not forward credentials to
+specialists, repository code or builds. Separate profiles on a shared host do
+not prove isolation. Keep deployment credentials and owner sessions outside
+that environment. Report unverified boundaries rather than claiming isolation.
 
-GitHub Free does not provide protected branches or private-repository
-rulesets. Review is therefore a recorded artefact, not an enforced gate: a
-write can reach `main` without passing a check. The owner decides what reaches
-`main`, and CI results exist only after a push by someone with access.
+This repository is public under StudioBabo. GitHub Free supports rulesets here.
+Keep `main` protected by the owner update restriction and separate review gates.
+Check the exact PR revision, required reviews and applicable CI results. Amos
+checks any gates not yet enforced by GitHub. Never push directly to `main`.
 
 ## Changes to this convention
 

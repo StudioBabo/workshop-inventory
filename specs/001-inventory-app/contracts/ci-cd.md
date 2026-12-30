@@ -10,7 +10,10 @@ replace development with a PR preview. That path cannot promote to production.
 
 ## Bootstrap and release gates
 
-The workflow table below describes the enabled pipeline. During initial construction:
+The workflow table below describes the enabled pipeline. During bootstrap, use a
+read-only token, no deployment or publisher secrets and no `pull_request_target`.
+The coordinator proposes changes on a same-repository branch. Only the owner approves
+and merges to protected `main`. During initial construction:
 
 - **First implementation PR (T006) until T025:** require green `proto` and `verify` on
   the current revision. Run all available suites, including browser tests against the
@@ -21,7 +24,8 @@ The workflow table below describes the enabled pipeline. During initial construc
 - **Starting with the PR introducing T025:** require green `proto`, `verify` and
   `image` on that PR and every subsequent PR. Removing or skipping a job cannot
   restore bootstrap status. Missing, cancelled, stale or failed required results block
-  merge. On GitHub Free the owner checks the results manually before merging.
+  merge. The owner checks the exact head before merging; require each stable CI check
+  in the quality ruleset once available. Do not infer CI success from branch protection.
 - **Release enablement is separate:** keep privileged paths disabled until the owner
   has verified access separation, staging and the applicable operator prerequisites
   (T070–T074), and authorized the automation. No retroactive release of bootstrap
@@ -173,8 +177,8 @@ whitespace, newline, extra arguments or alternate repository). Release pattern f
 hosts; preview pattern additionally allowed **only** for the development preview path:
 
 ```regex
-ghcr\.io/zuercheram/workshop-inventory:sha-[0-9a-f]{40}@sha256:[0-9a-f]{64}
-ghcr\.io/zuercheram/workshop-inventory:pr-[1-9][0-9]*-[0-9a-f]{40}@sha256:[0-9a-f]{64}
+ghcr\.io/studiobabo/workshop-inventory:sha-[0-9a-f]{40}@sha256:[0-9a-f]{64}
+ghcr\.io/studiobabo/workshop-inventory:pr-[1-9][0-9]*-[0-9a-f]{40}@sha256:[0-9a-f]{64}
 ```
 
 1. Require main ref and an allowlisted target for every deploy, including reusable calls.
@@ -208,22 +212,32 @@ ghcr\.io/zuercheram/workshop-inventory:pr-[1-9][0-9]*-[0-9a-f]{40}@sha256:[0-9a-
 
 ## Required configuration and residual risk
 
-Keep repo and package private; grant the repo's workflow token package access. Configure
-`DEV_` and `PROD_` sets of `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_KEY` and
-`DEPLOY_SSH_KNOWN_HOSTS` as repository secrets **only after T070–T073 pass and Amos verifies agents cannot reach production**,
-including indirectly through accounts, devices, workflow edits and package writes.
-If shared repository secrets cannot be isolated, treat the repository as production:
-record controls, residual risk and review date. If dev, untrusted code or agents can
-obtain production privileges, do not provision secrets or enable deployment.
-Map each set explicitly in its own caller to named reusable inputs/secrets. Dev never
-needs production values. Fix the public host mapping in trusted workflow code.
+The source repository is public. Keep the GHCR package private and grant only the
+necessary job access. Verify that a branch writer cannot publish, promote or deploy an
+unauthorized image. A tag, a green job or a workflow's own actor check is not proof.
 
-On GitHub Free a changed same-repository workflow can request repository secrets.
-Treat workflow-capable write access as production access: limit collaborators, require
-passkeys/2FA by policy, minimize token scopes and review workflow edits. Forced commands
-limit host access, not the risk of a writer publishing malicious app code. Rotate exposed
-keys. Enable Dependabot alerts and security updates separately in settings; configure
-weekly npm, Docker and Actions updates with seven-day routine cooldown, expedite fixes.
+After T070–T073, **before** adding deployment credentials or enabling deployment,
+Amos verifies denial of direct and indirect agent production access, including via
+workflow changes, devices, accounts and package writes. Repeat after any access,
+settings or credential change. Record residual risks, controls and a review date.
+If any boundary cannot be demonstrated, keep privileged operations disabled.
+
+- Use separate main-only GitHub environments for development and production. Each
+  deployment job retrieves only its target's `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`,
+  `DEPLOY_SSH_KEY` and `DEPLOY_SSH_KNOWN_HOSTS` from its own Bitwarden Secrets Manager
+  project using a distinct read-only identity. Scope bootstrap credentials to the
+  corresponding environment, never to the repository. No contributor credential or
+  PR job receives these values. Keep the coordinator's GitHub-only project separate.
+- Outside the application repository, enforce the owner's grant against the actual
+  automation revision, requested operation, target and trusted release evidence.
+  Reject changed automation until the owner renews its grant. Verify owner-only
+  requests independently of workflow assertions. The host enforces the permitted
+  application, environment and operations even when the caller changes. Reject stale
+  requests and block releases, previews and rollbacks during maintenance or incidents.
+- Protect accounts with 2FA, minimize token scopes, restrict workflow editors and rotate
+  exposed credentials. Enable Dependabot alerts and security updates separately;
+  configure weekly npm, Docker and Actions updates with a seven-day routine cooldown.
+  Expedite urgent fixes.
 
 Before enabling remote deployments, complete [DNS controls](./deeplink.md#origin-readiness)
 and the [runtime contract](./container-image.md#runtime-contract-outside-the-image).

@@ -52,7 +52,7 @@ pipeline: [contracts/ci-cd.md](./contracts/ci-cd.md).
 | Command | Purpose | Expected |
 |---|---|---|
 | `docker build -t workshop-inventory:local --build-arg APP_VERSION=$(git rev-parse HEAD) .` | Multi-stage build (node:24-alpine → nginx-unprivileged:1.30-alpine) | Image builds; `proto:gen` + `ng build` run inside the build stage |
-| *or* `docker pull ghcr.io/zuercheram/workshop-inventory:latest` (or `:sha-<sha>`) | Use an image published by CI | Pull succeeds (`docker login ghcr.io` first if the package is private) |
+| *or* `docker pull ghcr.io/studiobabo/workshop-inventory:latest` (or `:sha-<sha>`) | Use an image published by CI | Pull succeeds (`docker login ghcr.io` first if the package is private) |
 | `docker run --rm -p 127.0.0.1:8080:8080 --read-only --tmpfs /tmp workshop-inventory:local` | Serve the app on `http://localhost:8080` | Container becomes `healthy` (`docker ps`) |
 | `curl -s localhost:8080/healthz` / `curl -s localhost:8080/version.json` | Health and version probes | `ok` / `{"version":"<sha>"}` |
 | `curl -sI localhost:8080/ngsw.json`, `curl -sI localhost:8080/c/3f2b8c1e-9a4d-4f6b-8e21-5c7d0a9b1f34`, `curl -sI localhost:8080/main-OLD00000.js` | HTTP contract spot check | `Cache-Control: no-cache`; 200 `text/html`; **404** (container-image.md table) |

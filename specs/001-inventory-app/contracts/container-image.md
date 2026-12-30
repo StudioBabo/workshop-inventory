@@ -26,9 +26,9 @@ host-agnostic but finds only containers that exist in the scanning origin's stor
 
 | Property | Value |
 |---|---|
-| Registry / name | `ghcr.io/zuercheram/workshop-inventory` |
+| Registry / name | `ghcr.io/studiobabo/workshop-inventory` |
 | Tags | `sha-<full git sha>` (tested, deployed), `latest` (newest tested image), `pr-<number>-<head sha>` (preview, dev only), `candidate-<run-id>-<attempt>` (pushed before its tests ran, never deployed) |
-| Deployed reference | `ghcr.io/zuercheram/workshop-inventory:sha-<sha>@sha256:<digest>` (preview substitutes `pr-<number>-<sha>` for `sha-<sha>`; always pin the digest) |
+| Deployed reference | `ghcr.io/studiobabo/workshop-inventory:sha-<sha>@sha256:<digest>` (preview substitutes `pr-<number>-<sha>` for `sha-<sha>`; always pin the digest) |
 | Platforms | `linux/amd64`, `linux/arm64` |
 | Base (runtime) | `nginxinc/nginx-unprivileged:1.30-alpine` (nginx stable branch, runs as uid 101) |
 | Base (build stage) | `node:24-alpine` (Node 24 LTS), `--platform=$BUILDPLATFORM` (output is arch-independent) |
@@ -37,7 +37,7 @@ host-agnostic but finds only containers that exist in the scanning origin's stor
 | Version probe | `GET /version.json` → `{"version":"<git sha>"}` (not precached; used by deploy smoke test) |
 | Writable paths | none required except `/tmp` (run with `read_only: true` + tmpfs `/tmp`) |
 | Env vars / secrets | none |
-| OCI labels | `org.opencontainers.image.source=https://github.com/zuercheram/workshop-inventory` (links the GHCR package to the repo), `.revision=<sha>`, `.created`, `.title`, `.licenses` (via `docker/metadata-action`) |
+| OCI labels | `org.opencontainers.image.source=https://github.com/StudioBabo/workshop-inventory` (links the GHCR package to the repo), `.revision=<sha>`, `.created`, `.title`, `.licenses` (via `docker/metadata-action`) |
 
 ## `Dockerfile` (multi-stage, repository root)
 
