@@ -43,9 +43,15 @@ SHA-256 digests and sizes.
 
 ## Integration
 
-The coordinator applies the pack on a clean worktree, re-runs the reported
-checks plus any build, lint or policy gate the repository requires, confirms
-the patch matches the stated scope, then pushes a feature branch from `main`
+The coordinator checks the scope and applies the pack to a clean worktree.
+Re-run reported checks and all required build, lint and policy gates. Run
+submitted code, tests, build steps, hooks and policy scripts only in a
+disposable environment that cannot reach GitHub or Bitwarden credentials,
+credential helpers, owner sessions or the publisher's files and processes.
+Clearing environment variables alone is not isolation. If this boundary is
+unavailable, record the check as blocked. Never run the patch in the publisher.
+
+The coordinator verifies the results, then pushes a feature branch from `main`
 and opens or updates a pull request as `jasper-softroad`. Amos alone approves
 and merges. A platform change or a proposal does not authorize deployment.
 

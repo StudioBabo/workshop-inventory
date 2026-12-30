@@ -47,6 +47,8 @@ additional job permissions below. Pin actions by full commit SHA with version co
 set `persist-credentials: false` on every checkout. Never use `pull_request_target` to
 execute PR code. No untrusted cache restores in privileged jobs. No secret inheritance.
 Pass inputs via `env:` and quote them; never interpolate expressions into shell source.
+Treat Actions logs, summaries and PR artifacts as public. Exclude private host details,
+inventories, raw operational logs and credentials, including from failure output.
 
 ## Jobs (`ci.yml` and preview)
 
@@ -170,6 +172,23 @@ if (!files.some((f) => f.endsWith('.proto'))) {
 }
 ```
 
+## Platform authorization dependency
+
+`StudioBabo/softroad-infrastructure` owns the independent authorization control,
+its implementation and the interface used by the application and host. Its plan
+must define how the verifier obtains trusted evidence, binds a request to the
+approved automation, operation, target and image digest, and rejects stale or
+replayed requests. The automation revision identifies release workflows, helpers
+and pinned dependencies, not each application commit. Keep enforcement and live
+grant records outside contributor control. No workflow may attest to itself.
+
+Steps 3–4 below describe provisional transport, **not authorization**. An image
+reference, registry actor and pull token cannot establish a grant. Until the
+platform contract is reviewed and approved, T024, T027–T032 and T072–T074 cannot
+be completed. Record the approved revision in the application contract before
+completing those tasks. The host must reject missing or invalid authorization
+before any pull or restart. No reviewed interface means no remote operation.
+
 ## Deploy job and host boundary
 
 Both workflow and host independently full-match **one ASCII string** (no surrounding
@@ -212,9 +231,14 @@ ghcr\.io/studiobabo/workshop-inventory:pr-[1-9][0-9]*-[0-9a-f]{40}@sha256:[0-9a-
 
 ## Required configuration and residual risk
 
-The source repository is public. Keep the GHCR package private and grant only the
-necessary job access. Verify that a branch writer cannot publish, promote or deploy an
-unauthorized image. A tag, a green job or a workflow's own actor check is not proof.
+The source repository is public. Keep the GHCR package private. A main-only
+deployment environment does not restrict `packages: write`. Require an owner-controlled,
+default-off publication switch for candidate, promotion and preview writers. Check it
+before granting write access; missing or disabled means no publication, even without
+deployment secrets. A workflow condition alone is not enforcement. Withhold workflow
+editing rights from contributor tokens and prove that branch writers cannot publish,
+promote or deploy unauthorized images. If repository-level access cannot enforce this,
+keep publishing disabled until a separate owner-controlled publisher is reviewed.
 
 After T070–T073, **before** adding deployment credentials or enabling deployment,
 Amos verifies denial of direct and indirect agent production access, including via

@@ -104,12 +104,14 @@ T070–T074 and authorized automation.
 | Stage | When | What |
 |---|---|---|
 | **PR gates** | every pull request to `main` | `proto` (buf format/lint/breaking vs `main`, identical contract copies) · `verify` (`npm ci`, lint, unit tests incl. constitution + event-store suites, `ng build`) · `image` (build the image, run it, HTTP smoke test, Playwright e2e against the container). No push, no deploy secrets, no deploy. |
-| **Release decision** | the user merges the PR | The only manual gate. Merge only with green checks; GitHub cannot enforce this on the current plan (ci-cd.md §Jobs, merge rule). |
+| **Release decision** | Amos merges the PR | The only manual release gate. Require stable checks through `main-quality-gates`. Until each applicable check is enforced, Amos verifies it on the exact PR head before merging. See [bootstrap rules](./contracts/ci-cd.md#bootstrap-and-release-gates). |
 | **Preview** | owner dispatch on `main` with PR number | Reuse the tested PR CI archive for the exact open head without rebuilding; publish `pr-<number>-<sha>` digest to dev only. No path to prod. |
 | **Release** | push to `main` | Re-run checks; isolated build → publish candidate → read-only test and scan → promote same digest to `sha-*` and `latest`. |
 | **Development** | automatic after promotion | Replace any preview via restricted SSH; check public health, headers and version. Lock only deployment through smoke testing; recheck refs inside the lock so stale previews cannot overwrite a newer release. |
 | **Production** | automatic after dev success | Same tested digest, separate key and rootless runtime, public smoke on `https://softroad.ch`. |
 | Rollback | manual `workflow_dispatch` from `main` | Validate a previously successful release by tag and digest against deployment history. |
+
+**Platform dependency:** `StudioBabo/softroad-infrastructure` owns the [release authorization interface](./contracts/ci-cd.md#platform-authorization-dependency). Its reviewed contract is a prerequisite for completing T024, T027–T032 and T072–T074. Local application work and read-only verification do not depend on it.
 
 **Before enabling deployment:** secure DNS, install the host-owned Compose configuration
 and forced commands, test account isolation, then enable separate main-only environments

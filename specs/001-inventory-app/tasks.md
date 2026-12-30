@@ -44,6 +44,20 @@ T025 and thereafter. Bootstrap cannot publish, deploy, preview or roll back.
 
 ## Phase 3 — Delivery track (can overlap US1 after foundation)
 
+**External prerequisite:** `StudioBabo/softroad-infrastructure` owns the independent
+[authorization interface](contracts/ci-cd.md#platform-authorization-dependency).
+T024, T027–T032 and T072–T074 cannot be completed before owner review and approval
+of that contract. Record its revision. In T024 and T028 integrate the verifier;
+in T027 and T030 test missing, stale, forged and replayed evidence. In T072 install
+the reviewed enforcement point, then prove denial on staging in T073 before T074.
+The proposed SSH transport alone cannot satisfy these tasks.
+
+**Registry writes:** T026 and T032 must test a default-off owner publication switch
+and block every writer when disabled or unknown, even without deployment secrets.
+In T071 verify contributor tokens lack workflow editing rights and demonstrate
+unauthorized publication is denied independently of the workflow. Do not enable
+publication until all release prerequisites in the CI/CD contract are satisfied.
+
 - [ ] T021 [P] RED `deploy/smoke.sh`: assert every container-image.md HTTP row including direct index and /c/UUID, existing and stale bundles, missing assets, MIME, cache, CSP, nosniff, no-referrer, document Permissions-Policy, health and expected version; public mode also checks HTTPS and HSTS. Prove wrong SHA/header fails.
 - [ ] T022 [P] RED `deploy/tests/host.test.sh`: exercise both reference grammars and target boundary, alternate registry, extra arguments/newlines, wrong key/actor, preview on prod, mismatch, failed pull cleanup, concurrent restart and timeout with disposable runtime doubles.
 - [ ] T023 Implement digest-pinned frontend and multi-stage `Dockerfile`, `.dockerignore`, `deploy/nginx/default.conf` per image contract: Node 24 Alpine, verified npm, locked build, APP_VERSION and uncached version probe, OCI labels, static output only, nginx-unprivileged 1.30 Alpine uid 101:8080, healthcheck, gzip, exact headers incl. wasm-unsafe-eval, SPA fallback only for routes. Pass T021 on read-only image.
