@@ -1,0 +1,68 @@
+# Read-only verification (specs/001-inventory-app/contracts/ci-cd.md, bootstrap stage).
+# Nothing here publishes, deploys or reads a secret. scripts/ci-policy.test.mjs enforces this file.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  proto:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install verified npm
+        env:
+          NPM_VERSION: 12.2.2
+          NPM_SHA512: 2a09606d9c9a71fee31fe147b8d46a56e0b3422f15848d9aec9f3b231e3716c3d3b99a065a62175c6759b4150e03bf6fc0bf8825112a511573ba903b3ec41370
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --output "$RUNNER_TEMP/npm.tgz" "https://registry.npmjs.org/npm/-/npm-$NPM_VERSION.tgz"
+          echo "$NPM_SHA512  $RUNNER_TEMP/npm.tgz" | sha512sum --check --strict
+          npm install --global --ignore-scripts "$RUNNER_TEMP/npm.tgz"
+          test "$(npm --version)" = "$NPM_VERSION"
+      - run: npm ci
+      - name: Check the event contract
+        env:
+          PROTO_BASE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+        run: npm run proto:check -- "$PROTO_BASE"
+
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install verified npm
+        env:
+          NPM_VERSION: 12.2.2
+          NPM_SHA512: 2a09606d9c9a71fee31fe147b8d46a56e0b3422f15848d9aec9f3b231e3716c3d3b99a065a62175c6759b4150e03bf6fc0bf8825112a511573ba903b3ec41370
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --output "$RUNNER_TEMP/npm.tgz" "https://registry.npmjs.org/npm/-/npm-$NPM_VERSION.tgz"
+          echo "$NPM_SHA512  $RUNNER_TEMP/npm.tgz" | sha512sum --check --strict
+          npm install --global --ignore-scripts "$RUNNER_TEMP/npm.tgz"
+          test "$(npm --version)" = "$NPM_VERSION"
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: node --test scripts/*.test.mjs
+      - run: npm test
+      - run: npm run build

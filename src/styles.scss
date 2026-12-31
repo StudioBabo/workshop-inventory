@@ -1,0 +1,15 @@
+@import '@angular/material/prebuilt-themes/azure-blue.css';
+
+:root {
+  font-family: var(--mat-sys-font-family-body-medium, Roboto, sans-serif);
+}
+
+html {
+  font-size: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--mat-sys-surface, #fff);
+  color: var(--mat-sys-on-surface, #1b1b1f);
+}
